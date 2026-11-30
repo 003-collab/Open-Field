@@ -124,8 +124,21 @@ object CsvIO {
 
 object GeoJsonExport {
     /** Points with known lat/lon as a GeoJSON FeatureCollection (WGS 84, [lon, lat, ellipsoidal height]). */
-    fun export(job: Job, points: List<SurveyPoint> = job.points): String {
+    fun export(job: Job, points: List<SurveyPoint> = job.points, codes: FeatureCodeLibrary = FeatureCodeLibrary()): String {
         val cs = job.coordinateSystem
+        fun lonLat(p: SurveyPoint): List<Double>? {
+            var lat = p.latDeg; var lon = p.lonDeg; var h = p.ellipsoidalHeight
+            if ((lat == null || lon == null) && cs.projection != null) { val ll = cs.fromLocal(GridPoint(p.e, p.n, p.z)); lat = ll.latDeg; lon = ll.lonDeg; h = ll.ellipsoidalHeight }
+            return if (lat == null || lon == null) null else listOfNotNull(lon, lat, h)
+        }
+        val byName = points.associateBy { it.name }
+        val lineFeatures = Linework.build(points, codes).mapNotNull { ls ->
+            val coords = ls.pointNames.mapNotNull { byName[it]?.let(::lonLat) }
+            if (coords.size < 2 || coords.size != ls.pointNames.size) return@mapNotNull null
+            mapOf("type" to "Feature",
+                "geometry" to if (ls.closed) mapOf("type" to "Polygon", "coordinates" to listOf(coords + listOf(coords.first()))) else mapOf("type" to "LineString", "coordinates" to coords),
+                "properties" to linkedMapOf("code" to ls.feature, "string" to ls.stringId, "points" to ls.pointNames.joinToString(" ")))
+        }
         val features = points.mapNotNull { p ->
             var lat = p.latDeg; var lon = p.lonDeg; var h = p.ellipsoidalHeight
             if ((lat == null || lon == null) && cs.projection != null) {
@@ -135,9 +148,9 @@ object GeoJsonExport {
             mapOf("type" to "Feature",
                 "geometry" to mapOf("type" to "Point", "coordinates" to listOfNotNull(lon, lat, h)),
                 "properties" to linkedMapOf("name" to p.name, "code" to p.code, "northing" to p.n, "easting" to p.e, "elevation" to p.z,
-                    "solution" to p.solution?.label, "hdop" to p.hdop, "time" to if (p.timestampMillis > 0) Instant.ofEpochMilli(p.timestampMillis).toString() else null))
+                    "solution" to p.solution?.label, "hdop" to p.hdop, "time" to if (p.timestampMillis > 0) Instant.ofEpochMilli(p.timestampMillis).toString() else null).also { m -> p.attributes.forEach { (k, v) -> m["attr_$k"] = v } })
         }
-        return Json.stringify(mapOf("type" to "FeatureCollection", "name" to job.name, "features" to features))
+        return Json.stringify(mapOf("type" to "FeatureCollection", "name" to job.name, "features" to features + lineFeatures))
     }
 }
 
@@ -151,6 +164,15 @@ object DxfExport {
             val layer = codes.find(p.code)?.layer?.takeIf { it.isNotEmpty() } ?: if (p.code.isNotEmpty()) p.code.uppercase().replace(Regex("[^A-Z0-9_]"), "_") else "POINTS"
             g(0, "POINT"); g(8, layer); g(10, fmt(p.e)); g(20, fmt(p.n)); g(30, fmt(p.z))
             g(0, "TEXT"); g(8, "$layer-NAMES"); g(10, fmt(p.e + textHeight)); g(20, fmt(p.n + textHeight)); g(30, fmt(p.z)); g(40, fmt(textHeight)); g(1, p.name)
+        }
+        val byName = points.associateBy { it.name }
+        for (ls in Linework.build(points, codes)) {
+            val vs = ls.pointNames.mapNotNull { byName[it] }
+            if (vs.size < 2) continue
+            val layer = codes.find(ls.feature)?.layer?.takeIf { it.isNotEmpty() } ?: ls.feature.uppercase().replace(Regex("[^A-Z0-9_]"), "_")
+            g(0, "POLYLINE"); g(8, layer); g(66, 1); g(10, fmt(0.0)); g(20, fmt(0.0)); g(30, fmt(0.0)); g(70, if (ls.closed) 9 else 8)   // 8 = 3D polyline, +1 = closed
+            for (v in vs) { g(0, "VERTEX"); g(8, layer); g(10, fmt(v.e)); g(20, fmt(v.n)); g(30, fmt(v.z)); g(70, 32) }
+            g(0, "SEQEND"); g(8, layer)
         }
         g(0, "ENDSEC"); g(0, "EOF")
         return sb.toString()

@@ -339,6 +339,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addLine(l: DesignLine) { job?.lines?.add(l); pointsRev++; persistJob() }
     fun addAlignment(a: Alignment) { job?.alignments?.add(a); pointsRev++; persistJob() }
     fun deleteAlignment(a: Alignment) { job?.alignments?.remove(a); pointsRev++; persistJob() }
+    private var lwKey: Triple<Int, Int, Int>? = null
+    private var lwCache: List<Pair<String, List<Pair<Double, Double>>>> = emptyList()
+    /** Linework built from point codes as (colour, vertices) for the map; recalculated only when points or codes change. */
+    fun lineworkPaths(): List<Pair<String, List<Pair<Double, Double>>>> {
+        val j = job ?: return emptyList()
+        val key = Triple(pointsRev, System.identityHashCode(featureCodes), System.identityHashCode(j))
+        if (key != lwKey) {
+            lwKey = key
+            val byName = j.points.associateBy { it.name }
+            lwCache = Linework.build(j.points, featureCodes).map { ls ->
+                val pts = ls.pointNames.mapNotNull { byName[it] }.map { it.e to it.n }
+                (featureCodes.find(ls.feature)?.colorHex ?: "#37474F") to (if (ls.closed && pts.isNotEmpty()) pts + pts.first() else pts)
+            }
+        }
+        return lwCache
+    }
+
+    /** Merges codes from a CSV feature library into the current one (same code = replaced). Returns a message. */
+    fun importFeatureCodesCsv(text: String): String {
+        val (codes, errors) = FeatureLibraryCsv.parse(text)
+        if (codes.isEmpty()) return errors.firstOrNull() ?: "No codes found"
+        val keep = featureCodes.codes.filter { old -> codes.none { it.code.equals(old.code, true) } }
+        saveFeatureCodes(FeatureCodeLibrary((keep + codes).sortedBy { it.code }))
+        return "Imported ${codes.size} code(s)" + if (errors.isNotEmpty()) ". ${errors.size} row(s) skipped or adjusted: ${errors.first()}" else ""
+    }
+
     /** Alignments sampled into polylines (arcs every few degrees) for drawing on the map. */
     fun designPaths(): List<List<Pair<Double, Double>>> = job?.alignments?.map { a ->
         val pts = ArrayList<Pair<Double, Double>>()

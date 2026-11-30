@@ -141,12 +141,12 @@ class Storage(root: File) {
     fun loadCodes(): FeatureCodeLibrary = try {
         if (!codesFile.exists()) FeatureCodeLibrary() else FeatureCodeLibrary(Json.parse(codesFile.readText()).asList().map { it.asObj() }.map {
             FeatureCode(it["code"].asStr(), it["description"].asStr(), runCatching { FeatureType.valueOf(it["type"].asStr()) }.getOrDefault(FeatureType.POINT),
-                it["colorHex"].asStr("#1565C0"), it["layer"].asStr())
+                it["colorHex"].asStr("#1565C0"), it["layer"].asStr(), AttributeDef.parse(it["attributes"].asStr()))
         })
     } catch (e: Exception) { FeatureCodeLibrary() }
 
     fun saveCodes(lib: FeatureCodeLibrary) = atomicWrite(codesFile, Json.stringify(lib.codes.map {
-        mapOf("code" to it.code, "description" to it.description, "type" to it.type.name, "colorHex" to it.colorHex, "layer" to it.layer)
+        mapOf("code" to it.code, "description" to it.description, "type" to it.type.name, "colorHex" to it.colorHex, "layer" to it.layer, "attributes" to AttributeDef.format(it.attributes))
     }))
 
     // ---------------- driver scripts ----------------

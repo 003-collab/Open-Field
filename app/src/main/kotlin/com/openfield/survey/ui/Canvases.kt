@@ -119,7 +119,8 @@ fun PlanView(
     lines: List<DesignLine> = emptyList(),
     paths: List<List<Pair<Double, Double>>> = emptyList(),
     toolbar: Boolean = true,
-    onPointTap: ((SurveyPoint) -> Unit)? = null
+    onPointTap: ((SurveyPoint) -> Unit)? = null,
+    linework: List<Pair<String, List<Pair<Double, Double>>>> = emptyList()
 ) {
     val t = LocalAppTheme.current
     val st = remember { MapState() }
@@ -187,6 +188,7 @@ fun PlanView(
             if (points.isEmpty() && lines.isEmpty() && paths.isEmpty() && current == null) {
                 drawIntoCanvas { it.nativeCanvas.drawText("No points yet", 72.dp.toPx(), h / 2, paint.textFor(onSurface.copy(alpha = 0.6f), 14.sp.toPx())) }
             }
+            for ((hex, path) in linework) for (i in 0 until path.size - 1) drawLine(parseColor(hex), Offset(st.sx(path[i].first), st.sy(path[i].second)), Offset(st.sx(path[i + 1].first), st.sy(path[i + 1].second)), strokeWidth = 1.5.dp.toPx())
             for (path in paths) for (i in 0 until path.size - 1) drawLine(accent, Offset(st.sx(path[i].first), st.sy(path[i].second)), Offset(st.sx(path[i + 1].first), st.sy(path[i + 1].second)), strokeWidth = 2.dp.toPx())
             for (l in lines) drawLine(accent, Offset(st.sx(l.e1), st.sy(l.n1)), Offset(st.sx(l.e2), st.sy(l.n2)), strokeWidth = 2.dp.toPx())
             val labelPaint = paint.textFor(onSurface, 11.sp.toPx())

@@ -70,6 +70,7 @@ object JobJson {
         }
         if (p.classification != Classification.NORMAL) m["class"] = p.classification.name
         if (p.deleted) m["deleted"] = true
+        if (p.attributes.isNotEmpty()) m["attrs"] = p.attributes
         return m
     }
 
@@ -99,7 +100,8 @@ object JobJson {
                     if (b.size == 3 && d.size == 3 && (c == null || c.size == 6)) BaselineVector(vo["base"].asStr(), b[0], b[1], b[2], d[0], d[1], d[2], c, vo["source"].asStr("saved")) else null
                 },
                 classification = runCatching { Classification.valueOf(o["class"].asStr()) }.getOrDefault(Classification.NORMAL),
-                deleted = o["deleted"].asBool(false)
+                deleted = o["deleted"].asBool(false),
+                attributes = o["attrs"]?.asObj()?.mapValues { it.value.asStr() } ?: emptyMap()
             ))
         }
         job.rebuildPositions()

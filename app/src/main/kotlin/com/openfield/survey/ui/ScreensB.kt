@@ -118,6 +118,7 @@ private fun PointDetailDialog(vm: AppViewModel, p: SurveyPoint, onDismiss: () ->
                 p.lonDeg?.let { KeyValue(label("field.lon"), fmtNum(it, 9) + "°", mono = true) }
                 p.ellipsoidalHeight?.let { KeyValue(label("field.ellh"), fmtNum(vm.unit.fromMeters(it), 3) + u, mono = true) }
                 p.solution?.let { KeyValue("Solution", it.label, LocalAppTheme.current.solutionColor(it)) }
+                p.attributes.forEach { (k, v) -> KeyValue(k, v) }
                 if (p.epochs > 0) KeyValue("Epochs", p.epochs.toString())
                 p.satellites?.let { KeyValue("Satellites (min)", it.toString()) }
                 p.hdop?.let { KeyValue("HDOP", fmtNum(it, 1)) }

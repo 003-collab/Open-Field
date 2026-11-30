@@ -813,6 +813,53 @@ fun main() {
         eq(JobJson.fromJson(JobJson.toJson(Job("E", utm18))).alignments.size, 0)
     }
 
+    // ---------------- linework and attributes ----------------
+    check("code parsing: feature, string number and control words") {
+        eq(CodeParser.parse("EP"), ParsedCode("EP", "1", null))
+        eq(CodeParser.parse("ep 2 start"), ParsedCode("ep", "2", LineControl.START))
+        eq(CodeParser.parse("FENCE END"), ParsedCode("FENCE", "1", LineControl.END))
+        eq(CodeParser.parse("BLDG  c"), ParsedCode("BLDG", "1", LineControl.CLOSE))
+        eq(CodeParser.parse("TREE oak 12").stringId, "12"); eq(CodeParser.parse("").feature, "")
+    }
+    check("linework: strings, interleaved features, controls, closing and areas") {
+        val lib = FeatureCodeLibrary()
+        fun pt(n: String, c: String) = SurveyPoint(n, c, e = n.filter { it.isDigit() }.toDouble(), n = 0.0, z = 0.0)
+        val pts = listOf(pt("1", "EP START"), pt("2", "FENCE START"), pt("3", "EP"), pt("4", "FENCE"), pt("5", "TREE"), pt("6", "EP END"),
+            pt("7", "EP"), pt("8", "EP"), pt("9", "BLDG"), pt("10", "BLDG"), pt("11", "BLDG"), pt("12", "FENCE 2 START"), pt("13", "FENCE 2 CLOSE"), pt("14", "FENCE 2"), pt("15", "NOPE START"))
+        val out = Linework.build(pts, lib)
+        fun find(f: String, id: String = "1") = out.filter { it.feature == f && it.stringId == id }
+        eq(find("EP")[0].pointNames, listOf("1", "3", "6")); eq(find("EP")[1].pointNames, listOf("7", "8"))
+        eq(find("FENCE")[0].pointNames, listOf("2", "4")); ok(!find("FENCE")[0].closed)
+        eq(find("BLDG")[0].pointNames, listOf("9", "10", "11")); ok(find("BLDG")[0].closed, "areas close themselves")
+        ok(find("FENCE", "2").isEmpty() || find("FENCE", "2")[0].pointNames == listOf("12", "13"), "CLOSE needs three points to close")
+        ok(out.none { it.feature == "TREE" || it.feature == "NOPE" }, "point features and unknown codes never connect")
+        ok(find("EP START").isEmpty())
+    }
+    check("attribute definitions: parse, format, validate; feature library CSV round trip") {
+        val defs = AttributeDef.parse("Height*:number;Species:choice:Oak|Maple;Notes")
+        eq(defs.size, 3); ok(defs[0].required && defs[0].type == AttributeType.NUMBER); eq(defs[1].options, listOf("Oak", "Maple"))
+        eq(AttributeDef.format(defs), "Height*:number;Species:choice:Oak|Maple;Notes")
+        ok(defs[0].validate("") != null && defs[0].validate("12.5") == null && defs[0].validate("tall") != null)
+        ok(defs[1].validate("oak") == null && defs[1].validate("Pine") != null && defs[2].validate("") == null)
+        val lib = FeatureCodeLibrary(listOf(FeatureCode("TREE", "Tree, deciduous", FeatureType.POINT, "#2E7D32", "VEG", defs), FeatureCode("EP", "Edge", FeatureType.LINE, "#37474F", "ROAD")))
+        val (back, errs) = FeatureLibraryCsv.parse(FeatureLibraryCsv.export(lib))
+        eq(errs.size, 0); eq(back, lib.codes)
+        val (loose, e2) = FeatureLibraryCsv.parse("CODE,Type\nA,line\nB,blob\n,point")
+        eq(loose.map { it.code }, listOf("A", "B")); eq(loose[0].type, FeatureType.LINE); eq(e2.size, 2)
+    }
+    check("attributes are saved with points; DXF and GeoJSON carry linework") {
+        val job = Job("LW", utm18)
+        job.store(SurveyPoint("1", "EP START", e = 500000.0, n = 4000000.0, z = 1.0, latDeg = 40.0, lonDeg = -75.0, attributes = mapOf("Surface" to "Asphalt")), DuplicateAction.STORE_ANOTHER)
+        job.store(SurveyPoint("2", "EP END", e = 500010.0, n = 4000000.0, z = 1.0, latDeg = 40.0, lonDeg = -74.9999), DuplicateAction.STORE_ANOTHER)
+        eq(JobJson.fromJson(JobJson.toJson(job)).find("1")!!.attributes, mapOf("Surface" to "Asphalt"))
+        ok(JobJson.fromJson(JobJson.toJson(job)).find("2")!!.attributes.isEmpty())
+        val dxf = DxfExport.export(job)
+        ok(dxf.contains("POLYLINE") && dxf.contains("VERTEX") && dxf.contains("SEQEND"), "DXF polyline")
+        eq(dxf.lines().count { it == "VERTEX" }, 2)
+        val gj = GeoJsonExport.export(job)
+        ok(gj.contains("LineString") && gj.contains("attr_Surface") && gj.contains("Asphalt"), "GeoJSON line and attribute")
+    }
+
     println()
     println("$passed passed, ${failures.size} failed")
     if (failures.isNotEmpty()) { failures.forEach { println("  - $it") }; System.exit(1) }

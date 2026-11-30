@@ -175,7 +175,7 @@ private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPo
                 }
             }
         },
-        right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, target.e to target.n, m, job.lines, vm.designPaths()) }
+        right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, target.e to target.n, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
     )
 }
 
@@ -338,7 +338,7 @@ private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
                 }
             }
         },
-        right = { m -> PlanView(job.points, vm.featureCodes, live?.ground?.let { it.e to it.n }, tgt, m, job.lines, vm.designPaths()) }
+        right = { m -> PlanView(job.points, vm.featureCodes, live?.ground?.let { it.e to it.n }, tgt, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
     )
 }
 

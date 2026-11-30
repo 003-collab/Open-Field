@@ -59,7 +59,9 @@ import com.openfield.core.json.Json
 import com.openfield.core.ntrip.Mountpoint
 import com.openfield.core.ntrip.NtripProfile
 import com.openfield.core.ntrip.NtripState
+import com.openfield.core.survey.AttributeDef
 import com.openfield.core.survey.FeatureCode
+import com.openfield.core.survey.FeatureLibraryCsv
 import com.openfield.core.survey.FeatureCodeLibrary
 import com.openfield.core.survey.FeatureType
 import com.openfield.core.survey.SurveyStyle
@@ -496,9 +498,24 @@ fun CoordEditScreen(vm: AppViewModel, name: String) {
 fun FeatureCodesScreen(vm: AppViewModel) {
     var editing by remember { mutableStateOf<FeatureCode?>(null) }
     var creating by remember { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var pendingSave by remember { mutableStateOf<ByteArray?>(null) }
+    val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val data = pendingSave
+        if (uri != null && data != null) {
+            try { ctx.contentResolver.openOutputStream(uri)?.use { it.write(data) }; vm.message = "Feature library saved" } catch (e: Exception) { vm.message = "Could not save: ${e.message}" }
+        }
+        pendingSave = null
+    }
+    val opener = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = try { ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } } catch (e: Exception) { null }
+            vm.message = if (text == null) "Could not read that file" else vm.importFeatureCodesCsv(text)
+        }
+    }
     ScreenFrame(vm, label("tile.feature_codes")) {
         ScrollBody {
-            InfoText("Codes appear as quick-pick chips in Measure codes and set colours in the plan view. DXF export puts each code's layer on its own CAD layer.")
+            InfoText("Codes appear as quick-pick chips in Measure codes and set colours in the plan view. Line and area codes join points into linework: add a string number and START, END or CLOSE to the code (for example EP 2 START). DXF and GeoJSON export carry the lines, and each code's layer becomes its CAD layer.")
             vm.featureCodes.codes.toList().forEach { c ->
                 Panel(onClick = { editing = c }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -510,7 +527,11 @@ fun FeatureCodesScreen(vm: AppViewModel) {
                     }
                 }
             }
-            ActionBar { AppButton("Add code", { creating = true }) }
+            ActionBar {
+                AppButton("Add code", { creating = true })
+                AppButton("Import CSV", { opener.launch(arrayOf("*/*")) }, primary = false)
+                AppButton("Export CSV", { pendingSave = FeatureLibraryCsv.export(vm.featureCodes).toByteArray(Charsets.UTF_8); saver.launch("feature_library.csv") }, primary = false)
+            }
         }
     }
     if (creating || editing != null) {
@@ -520,23 +541,26 @@ fun FeatureCodesScreen(vm: AppViewModel) {
         var type by remember { mutableStateOf(ex?.type ?: FeatureType.POINT) }
         var color by remember { mutableStateOf(ex?.colorHex ?: "#1565C0") }
         var layer by remember { mutableStateOf(ex?.layer ?: "") }
+        var attrs by remember { mutableStateOf(AttributeDef.format(ex?.attributes ?: emptyList())) }
         val close = { creating = false; editing = null }
         AlertDialog(
             onDismissRequest = close,
             title = { Text(if (ex == null) "New code" else "Edit code") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextInput("Code", code, { code = it.uppercase() })
                     TextInput("Description", desc, { desc = it })
                     Dropdown("Type", FeatureType.entries.toList(), type, { it.name.lowercase() }, { type = it })
                     TextInput("Colour (#RRGGBB)", color, { color = it }, error = parseColor(color) == androidx.compose.ui.graphics.Color.Magenta && color.uppercase() != "#FF00FF")
                     TextInput("CAD layer", layer, { layer = it })
+                    TextInput("Attributes", attrs, { attrs = it })
+                    InfoText("Asked for when the code is used. Separate with semicolons: Height*:number;Species:choice:Oak|Maple;Notes. A * marks a required value.")
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (code.isNotBlank()) {
-                        val updated = vm.featureCodes.codes.filter { it.code != ex?.code && !it.code.equals(code, true) } + FeatureCode(code.trim(), desc, type, color, layer.trim())
+                        val updated = vm.featureCodes.codes.filter { it.code != ex?.code && !it.code.equals(code, true) } + FeatureCode(code.trim(), desc, type, color, layer.trim(), AttributeDef.parse(attrs))
                         vm.saveFeatureCodes(FeatureCodeLibrary(updated.sortedBy { it.code }))
                         close()
                     }

@@ -66,6 +66,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,6 +86,10 @@ import com.openfield.core.geo.CoordinateSystem
 import com.openfield.core.geo.LinearUnit
 import com.openfield.core.geo.TransverseMercator
 import com.openfield.core.gnss.ConnectionState
+import com.openfield.core.survey.AttributeType
+import com.openfield.core.survey.CodeParser
+import com.openfield.core.survey.FeatureType
+import com.openfield.core.survey.LineControl
 import com.openfield.core.survey.MeasureMethod
 import com.openfield.core.survey.MeasureSpec
 import com.openfield.core.survey.Stakeout
@@ -406,6 +411,9 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
     var name by remember(rev, job?.name) { mutableStateOf(job?.freeName() ?: "") }
     var code by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    val attrValues = remember { mutableStateMapOf<String, String>() }
+    val parsedCode = CodeParser.parse(code)
+    val feature = vm.featureCodes.find(parsedCode.feature)
     var epochsText by remember(control, style.id) { mutableStateOf((if (control) style.controlEpochs else style.topoEpochs).toString()) }
     var showOptions by remember { mutableStateOf(false) }
     val measuring = vm.progress != null
@@ -414,15 +422,21 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
     fun measureNow() {
         val h = vm.antennaMeasuredMetres()
         if (h == null) { vm.message = "Enter the antenna height"; return }
+        val defs = feature?.attributes ?: emptyList()
+        val problem = defs.firstNotNullOfOrNull { it.validate(attrValues[it.name] ?: "") }
+        if (problem != null) { vm.message = problem; return }
         val err = vm.startMeasure(
             MeasureSpec(
                 name = name.trim().ifEmpty { null }, code = code.trim(),
+                attributes = defs.mapNotNull { d -> attrValues[d.name]?.trim()?.takeIf { it.isNotEmpty() }?.let { d.name to it } }.toMap(),
                 method = if (control) MeasureMethod.OBSERVED_CONTROL else MeasureMethod.TOPO,
                 epochs = epochsText.toIntOrNull()?.coerceAtLeast(1),
                 antennaHeightMeasured = h, heightMethod = vm.antennaMethod, note = note
             )
         )
         if (err != null) vm.message = err
+        // START/END/CLOSE belong to one point; the next point carries on the same string
+        else if (parsedCode.control != null) code = CodeParser.compose(parsedCode.feature, parsedCode.stringId, null)
     }
 
     ScreenFrame(
@@ -452,13 +466,34 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
                         }
                     }
                 }
+                if (feature != null && feature.type != FeatureType.POINT) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf("Start line" to LineControl.START, "End line" to LineControl.END, "Close" to LineControl.CLOSE).forEach { (title, c) ->
+                            FilterChip(selected = parsedCode.control == c, enabled = !measuring,
+                                onClick = { code = CodeParser.compose(parsedCode.feature, parsedCode.stringId, if (parsedCode.control == c) null else c) }, label = { Text(title) })
+                        }
+                        FilterChip(selected = false, enabled = !measuring, onClick = { code = CodeParser.compose(parsedCode.feature, ((parsedCode.stringId.toIntOrNull() ?: 1) + 1).toString(), parsedCode.control) }, label = { Text("String ${parsedCode.stringId} +") })
+                    }
+                    InfoText("Points with the same code and string number are joined in the order stored. Start line begins a new string; End line or Close finishes it.")
+                }
+                feature?.attributes?.forEach { d ->
+                    when (d.type) {
+                        AttributeType.CHOICE -> {
+                            InfoText(d.name + if (d.required) " *" else "")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                d.options.forEach { o -> FilterChip(selected = attrValues[d.name].equals(o, true), onClick = { attrValues[d.name] = o }, label = { Text(o) }) }
+                            }
+                        }
+                        else -> TextInput(d.name + if (d.required) " *" else "", attrValues[d.name] ?: "", { attrValues[d.name] = it }, enabled = !measuring)
+                    }
+                }
                 Dropdown("Method", listOf(false, true), control, { if (it) "Observed control point" else "Topo point" }, { control = it })
                 AntennaEditor(vm)
                 MeasureProgressPanel(vm)
                 PositionPanel(vm)
             },
             right = { m ->
-                PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths())
+                PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths())
             }
         )
     }
@@ -506,7 +541,7 @@ fun ContinuousScreen(vm: AppViewModel) {
                 AntennaEditor(vm)
                 PositionPanel(vm)
             },
-            right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths()) }
+            right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
         )
     }
 }

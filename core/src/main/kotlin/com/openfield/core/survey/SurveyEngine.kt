@@ -111,7 +111,8 @@ data class MeasureSpec(
     val heightMethod: HeightMeasurement,
     val note: String = "",
     /** Decide up front what to do if [name] already exists; null asks the listener once the measurement is complete. */
-    val onDuplicate: DuplicateAction? = null
+    val onDuplicate: DuplicateAction? = null,
+    val attributes: Map<String, String> = emptyMap()
 )
 
 /** A finished measurement whose point name already exists, waiting for the user to pick a [DuplicateAction]. */
@@ -219,7 +220,7 @@ class SurveyEngine(
             solution = r.solution, hdop = r.meanHdop, pdop = r.meanPdop, sigmaH = r.meanSigmaH, sigmaV = r.meanSigmaV,
             satellites = r.minSatellites, epochs = r.epochs, antennaHeight = activeArp,
             sdH = unit.toMeters(r.sdH), sdV = unit.toMeters(r.sdZ), timestampMillis = System.currentTimeMillis(),
-            note = spec.note, deviceId = deviceId, vector = r.vector
+            note = spec.note, deviceId = deviceId, vector = r.vector, attributes = spec.attributes
         )
         active = null; averager = null
         val existing = job.find(name)

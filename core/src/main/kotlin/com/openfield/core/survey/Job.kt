@@ -50,7 +50,9 @@ data class SurveyPoint(
     val vector: BaselineVector? = null,
     val classification: Classification = Classification.NORMAL,
     /** True for observations replaced by an Overwrite. Kept in the job as an audit trail, never used as a position or exported. */
-    val deleted: Boolean = false
+    val deleted: Boolean = false,
+    /** Values for the feature code's attributes, by attribute name. */
+    val attributes: Map<String, String> = emptyMap()
 )
 
 object PointNamer {
@@ -212,9 +214,35 @@ class Job(
 /** Feature code for quick coding while measuring. */
 data class FeatureCode(
     val code: String, val description: String = "", val type: FeatureType = FeatureType.POINT,
-    val colorHex: String = "#1565C0", val layer: String = ""
+    val colorHex: String = "#1565C0", val layer: String = "",
+    /** Values asked for when a point is coded with this feature. */
+    val attributes: List<AttributeDef> = emptyList()
 )
 enum class FeatureType { POINT, LINE, AREA }
+enum class AttributeType { TEXT, NUMBER, CHOICE }
+
+data class AttributeDef(val name: String, val type: AttributeType = AttributeType.TEXT, val options: List<String> = emptyList(), val required: Boolean = false, val default: String = "") {
+    /** Text problem with [value], or null when it is acceptable. */
+    fun validate(value: String): String? = when {
+        value.isBlank() -> if (required) "$name is required" else null
+        type == AttributeType.NUMBER && value.trim().toDoubleOrNull() == null -> "$name must be a number"
+        type == AttributeType.CHOICE && options.isNotEmpty() && options.none { it.equals(value.trim(), true) } -> "$name must be one of: ${options.joinToString(", ")}"
+        else -> null
+    }
+    companion object {
+        /** `Height:number;Species:choice:Oak|Maple|Pine;Notes` - a trailing `*` on the name makes it required. */
+        fun parse(text: String): List<AttributeDef> = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { part ->
+            val f = part.split(':').map { it.trim() }
+            val req = f[0].endsWith("*"); val name = f[0].removeSuffix("*").trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val type = when (f.getOrNull(1)?.lowercase()) { "number" -> AttributeType.NUMBER; "choice", "menu" -> AttributeType.CHOICE; else -> AttributeType.TEXT }
+            AttributeDef(name, type, if (type == AttributeType.CHOICE) f.getOrNull(2)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList() else emptyList(), req)
+        }
+        fun format(list: List<AttributeDef>): String = list.joinToString(";") { a ->
+            a.name + (if (a.required) "*" else "") + when (a.type) { AttributeType.TEXT -> ""; AttributeType.NUMBER -> ":number"; AttributeType.CHOICE -> ":choice:" + a.options.joinToString("|") }
+        }
+    }
+}
 
 class FeatureCodeLibrary(codes: List<FeatureCode> = defaults) {
     val codes: MutableList<FeatureCode> = codes.toMutableList()
