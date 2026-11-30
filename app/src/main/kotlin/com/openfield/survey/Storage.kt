@@ -5,6 +5,8 @@ import com.openfield.core.device.DeviceProfile
 import com.openfield.core.geo.CoordinateSystem
 import com.openfield.core.geo.GeoidModel
 import com.openfield.core.geo.GridGeoid
+import com.openfield.core.io.DesignFile
+import com.openfield.core.io.DesignFilesJson
 import com.openfield.core.io.JobJson
 import com.openfield.core.json.*
 import com.openfield.core.ntrip.NtripProfile
@@ -47,6 +49,11 @@ class Storage(root: File) {
 
     // ---------------- jobs ----------------
     fun jobFile(name: String) = File(jobsDir, safeName(name) + ".ofjob")
+    private fun designSidecar(f: File) = File(f.parentFile, f.nameWithoutExtension + ".design.json")
+    /** Design files linked to a job live beside it so a large CAD file does not slow every point save. */
+    fun loadDesign(jobFile: File): List<DesignFile> = try { val d = designSidecar(jobFile); if (d.exists()) DesignFilesJson.fromJson(d.readText()) else emptyList() } catch (e: Exception) { emptyList() }
+    fun saveDesign(jobFile: File, files: List<DesignFile>) { val d = designSidecar(jobFile); if (files.isEmpty()) d.delete() else atomicWrite(d, DesignFilesJson.toJson(files)) }
+    fun deleteDesign(jobFile: File) { designSidecar(jobFile).delete() }
     fun listJobs(): List<File> = (jobsDir.listFiles() ?: emptyArray()).filter { it.extension == "ofjob" }.sortedByDescending { it.lastModified() }
 
     private val geoidCache = HashMap<String, GeoidModel?>()

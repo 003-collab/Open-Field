@@ -18,6 +18,11 @@ import com.openfield.core.gnss.*
 import com.openfield.core.io.CsvFormat
 import com.openfield.core.io.CsvIO
 import com.openfield.core.io.JobJson
+import com.openfield.core.io.DesignFile
+import com.openfield.core.io.DesignLayer
+import com.openfield.core.io.DesignPoint
+import com.openfield.core.io.DxfReader
+import com.openfield.core.io.LandXmlReader
 import com.openfield.core.ntrip.*
 import com.openfield.core.survey.*
 import java.io.ByteArrayOutputStream
@@ -290,6 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (j, warnings) = store.loadJob(f)
         stopContinuous(); engine?.cancelMeasure(); progress = null; duplicateRequest = null
         job = j; jobFile = f
+        designFiles = store.loadDesign(f)
         pointsRev++
         updateConfig { it.copy(lastJobFile = f.name) }
         resetAntennaDefaults()
@@ -308,11 +314,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteJob(f: File) {
         if (f == jobFile) { job = null; jobFile = null; engine = null; live = null; updateConfig { it.copy(lastJobFile = "") } }
-        f.delete()
+        f.delete(); store.deleteDesign(f)
         pointsRev++
     }
 
-    fun closeJob() { stopContinuous(); engine?.cancelMeasure(); progress = null; duplicateRequest = null; job = null; jobFile = null; engine = null; live = null; updateConfig { it.copy(lastJobFile = "") } }
+    fun closeJob() { designFiles = emptyList(); stopContinuous(); engine?.cancelMeasure(); progress = null; duplicateRequest = null; job = null; jobFile = null; engine = null; live = null; updateConfig { it.copy(lastJobFile = "") } }
 
     private fun persistJob() {
         val j = job ?: return; val f = jobFile ?: return
@@ -339,11 +345,131 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addLine(l: DesignLine) { job?.lines?.add(l); pointsRev++; persistJob() }
     fun addAlignment(a: Alignment) { job?.alignments?.add(a); pointsRev++; persistJob() }
     fun deleteAlignment(a: Alignment) { job?.alignments?.remove(a); pointsRev++; persistJob() }
+    // ---------------- design files and the map ----------------
+    var designFiles by mutableStateOf<List<DesignFile>>(emptyList())
+    var showPoints by mutableStateOf(true)
+    var showLinework by mutableStateOf(true)
+    var showDesignLines by mutableStateOf(true)
+    var showDesignFiles by mutableStateOf(true)
+    var snapMode by mutableStateOf(SnapMode.POINTS)
+
+    private fun persistDesign() { val f = jobFile ?: return; val list = designFiles; io.execute { store.saveDesign(f, list) } }
+
+    /** Reads a DXF or LandXML file into the job's design files. [fileUnit] only matters for DXF, which carries no units of its own. */
+    fun importDesignFile(fileName: String, text: String, fileUnit: LinearUnit): String {
+        val j = job ?: return "Open a job first"
+        val base = fileName.substringBeforeLast('.').ifEmpty { fileName }
+        return try {
+            val isXml = fileName.endsWith(".xml", true) || fileName.endsWith(".landxml", true) || text.trimStart().startsWith("<")
+            val r = if (isXml) LandXmlReader.read(text, base, j.coordinateSystem.unit)
+                    else DxfReader.read(text, base, fileUnit.metersPerUnit / j.coordinateSystem.unit.metersPerUnit)
+            if (r.file.pointCount == 0 && r.file.pathCount == 0) return "Nothing usable found in $fileName. " + r.warnings.joinToString(" ")
+            designFiles = designFiles.filter { it.name != r.file.name } + r.file
+            persistDesign(); pointsRev++
+            "Linked $fileName: ${r.file.pointCount} point(s), ${r.file.pathCount} line(s) on ${r.file.layers.size} layer(s)." + if (r.warnings.isNotEmpty()) " " + r.warnings.joinToString(" ") else ""
+        } catch (e: Exception) { "Could not read $fileName: ${e.message}" }
+    }
+    fun removeDesignFile(f: DesignFile) { designFiles = designFiles - f; persistDesign(); pointsRev++ }
+    fun setLayerVisible(l: DesignLayer, v: Boolean) { l.visible = v; designFiles = designFiles.toList(); persistDesign(); pointsRev++ }
+    /** Copies a file's points into the job as design points (names already in the job are skipped). */
+    fun importDesignPointsToJob(f: DesignFile): String {
+        val pts = f.layers.flatMap { it.points }.map { SurveyPoint(name = it.name, code = it.code.ifEmpty { "" }, kind = PointKind.DESIGN, method = MeasureMethod.IMPORTED, e = it.e, n = it.n, z = it.z) }
+        val (added, skipped) = addImportedPoints(pts)
+        return "Added $added point(s) to the job" + if (skipped > 0) ", skipped $skipped whose names are already used" else ""
+    }
+
+    fun mapPoints(): List<SurveyPoint> = if (showPoints) job?.points ?: emptyList() else emptyList()
+
+    /** Design points on visible layers, as stakeable points. Names that clash with the job or each other get a suffix. */
+    fun designPointsForStake(): List<SurveyPoint> {
+        if (!showDesignFiles) return emptyList()
+        val used = HashSet<String>(job?.points?.map { it.name } ?: emptyList())
+        val out = ArrayList<SurveyPoint>()
+        for (f in designFiles) for (l in f.layers) if (l.visible) for (p in l.points) {
+            var name = p.name; var k = 2
+            while (!used.add(name)) { name = "${p.name} (${k++})" }
+            out.add(SurveyPoint(name = name, code = p.code, kind = PointKind.DESIGN, method = MeasureMethod.IMPORTED, e = p.e, n = p.n, z = p.z))
+        }
+        return out
+    }
+    fun stakeablePoints(): List<SurveyPoint> = (job?.points ?: emptyList()) + designPointsForStake()
+
+    fun designMarkers(): List<MapMarker> = designPointsForStake().map { MapMarker(it.name, it.e, it.n, it.z, it.code) }
+
+    /** Paths from visible design-file layers as alignments named "file: path". */
+    fun designAlignments(): List<Alignment> {
+        if (!showDesignFiles) return emptyList()
+        return designFiles.flatMap { f -> f.layers.filter { it.visible }.flatMap { l -> l.paths.map { p -> Alignment("${f.name}: ${p.name}", p.alignment.segments, p.alignment.startStation, p.alignment.z1, p.alignment.z2) } } }
+    }
+    fun stakeAlignments(): List<Alignment> = (job?.alignments ?: emptyList()) + (job?.lines?.map { Alignment.fromLine(it) } ?: emptyList()) + designAlignments()
+    fun findAlignment(name: String): Alignment? = stakeAlignments().firstOrNull { it.name == name }
+
+    private fun sample(a: Alignment): List<Pair<Double, Double>> {
+        val pts = ArrayList<Pair<Double, Double>>(); var acc = 0.0
+        for (seg in a.segments) {
+            val steps = if (seg is ArcSegment) maxOf(4, (Math.toDegrees(Math.abs(seg.sweepRad)) / 3).toInt()) else 1
+            for (i in 0..steps) { if (i == 0 && pts.isNotEmpty()) continue; pts.add(a.pointAt(a.startStation + acc + seg.length * i / steps, 0.0)) }
+            acc += seg.length
+        }
+        return pts
+    }
+    /** Every line the map shows: job lines, alignments, and design-file paths (in grey-blue). */
+    fun mapPaths(): List<MapPath> {
+        val j = job ?: return emptyList()
+        val out = ArrayList<MapPath>()
+        if (showDesignLines) {
+            j.lines.forEach { out.add(MapPath(it.name, listOf(it.e1 to it.n1, it.e2 to it.n2))) }
+            j.alignments.forEach { out.add(MapPath(it.name, sample(it))) }
+        }
+        designAlignments().forEach { out.add(MapPath(it.name, sample(it), "#5C7A99")) }
+        return out
+    }
+
+    // presets so a tap on the map can open stake out or measure already aimed at what was picked
+    var stakePresetPoint: SurveyPoint? = null
+    var stakePresetPath: String? = null
+    var stakePresetStation: Double? = null
+    var measurePresetName: String? = null
+    fun takeStakePresetPoint(): SurveyPoint? = stakePresetPoint.also { stakePresetPoint = null }
+    fun takeStakePresetPath(): String? = stakePresetPath.also { stakePresetPath = null }
+    fun takeStakePresetStation(): Double? = stakePresetStation.also { stakePresetStation = null }
+    fun takeMeasurePreset(): String? = measurePresetName.also { measurePresetName = null }
+
+    /** Adds a design (construction) point at a map location, named from the job's counter. */
+    fun addConstructionPoint(e: Double, n: Double, z: Double): String {
+        val j = job ?: return "Open a job first"
+        val name = j.freeName()
+        j.store(SurveyPoint(name = name, code = "CONSTR", kind = PointKind.DESIGN, method = MeasureMethod.KEYED_IN, e = e, n = n, z = z), DuplicateAction.STORE_ANOTHER)
+        pointsRev++; persistJob()
+        return "Added design point $name"
+    }
+
+    fun mapAction(action: MapAction, hit: MapHit) {
+        val j = job ?: return
+        when (action) {
+            MapAction.ADD_POINT -> message = addConstructionPoint(hit.e, hit.n, hit.z ?: 0.0)
+            MapAction.MEASURE -> { measurePresetName = hit.name; go(Feature.MEASURE_TOPO) }
+            MapAction.STAKE -> when (hit.kind) {
+                HitKind.JOB_POINT, HitKind.DESIGN_POINT -> {
+                    stakePresetPoint = j.find(hit.name)?.takeIf { hit.kind == HitKind.JOB_POINT } ?: SurveyPoint(name = hit.name, code = hit.code, kind = PointKind.DESIGN, e = hit.e, n = hit.n, z = hit.z ?: 0.0)
+                    go(Feature.STAKE_POINTS)
+                }
+                HitKind.VERTEX, HitKind.ON_LINE -> {
+                    val al = hit.path?.let { findAlignment(it) }
+                    if (al == null) { message = "Linework from point codes cannot be staked. Stake its points instead." }
+                    else { stakePresetPath = al.name; stakePresetStation = al.locate(hit.e, hit.n, null).station; go(Feature.STAKE_LINES) }
+                }
+                HitKind.FREE -> { stakePresetPoint = SurveyPoint(name = "Map location", e = hit.e, n = hit.n, z = hit.z ?: 0.0); go(Feature.STAKE_POINTS) }
+            }
+        }
+    }
+
     private var lwKey: Triple<Int, Int, Int>? = null
     private var lwCache: List<Pair<String, List<Pair<Double, Double>>>> = emptyList()
     /** Linework built from point codes as (colour, vertices) for the map; recalculated only when points or codes change. */
     fun lineworkPaths(): List<Pair<String, List<Pair<Double, Double>>>> {
         val j = job ?: return emptyList()
+        if (!showLinework) return emptyList()
         val key = Triple(pointsRev, System.identityHashCode(featureCodes), System.identityHashCode(j))
         if (key != lwKey) {
             lwKey = key

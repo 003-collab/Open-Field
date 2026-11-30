@@ -34,7 +34,7 @@ object JobJson {
         if (job.hasMultipleObservations) m["observations"] = job.allRecords().map { pointMap(it) }
     }
 
-    private fun alignmentMap(a: Alignment): Map<String, Any?> = linkedMapOf(
+    fun alignmentMap(a: Alignment): Map<String, Any?> = linkedMapOf(
         "name" to a.name, "startStation" to a.startStation, "z1" to a.z1, "z2" to a.z2,
         "segments" to a.segments.map { s ->
             when (s) {
@@ -44,7 +44,7 @@ object JobJson {
         }
     )
 
-    private fun alignmentFrom(o: Map<String, Any?>): Alignment = Alignment(
+    fun alignmentFrom(o: Map<String, Any?>): Alignment = Alignment(
         o["name"].asStr(),
         o["segments"].asList().map { sv ->
             val g = sv.asObj()

@@ -53,7 +53,7 @@ import kotlin.math.abs
 @Composable
 fun StakePointsScreen(vm: AppViewModel) {
     val job = vm.job
-    var target by remember { mutableStateOf<SurveyPoint?>(null) }
+    var target by remember { mutableStateOf(vm.takeStakePresetPoint()) }
     var queue by remember { mutableStateOf<List<SurveyPoint>>(emptyList()) }
     val selected = remember { mutableStateListOf<String>() }
     var relative by remember { mutableStateOf(false) }
@@ -64,10 +64,11 @@ fun StakePointsScreen(vm: AppViewModel) {
         val tgt = target
         if (tgt == null) {
             var q by remember { mutableStateOf("") }
-            val list = remember(q, vm.pointsRev) { job.points.filter { q.isBlank() || it.name.contains(q, true) || it.code.contains(q, true) } }
+            val all = vm.stakeablePoints()
+            val list = remember(q, vm.pointsRev, vm.designFiles, all.size) { all.filter { q.isBlank() || it.name.contains(q, true) || it.code.contains(q, true) } }
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextInput("Search points to stake", q, { q = it })
-                if (job.points.isEmpty()) InfoText("This job has no points. Import design points in Import / Export, or key them in with Cogo.")
+                if (all.isEmpty()) InfoText("This job has no points. Import design points in Import / Export, link a DXF or LandXML file in Layers, or key them in with Cogo.")
                 else InfoText("Tap a point to stake it, or tick several and stake them as a list.")
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(list, key = { it.name }) { p ->
@@ -87,9 +88,9 @@ fun StakePointsScreen(vm: AppViewModel) {
                     }
                 }
                 ActionBar {
-                    AppButton("Azimuth / distance…", { relative = true }, primary = false, enabled = job.points.isNotEmpty())
+                    AppButton("Azimuth / distance…", { relative = true }, primary = false, enabled = all.isNotEmpty())
                     AppButton("Stake list (${selected.size})", {
-                        val chosen = job.points.filter { it.name in selected }
+                        val chosen = all.filter { it.name in selected }
                         if (chosen.isNotEmpty()) { queue = chosen; target = chosen.first() }
                     }, enabled = selected.isNotEmpty())
                 }
@@ -141,7 +142,7 @@ private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPo
     val t = LocalAppTheme.current
     var useZ by remember(target.name) { mutableStateOf(target.z != 0.0) }
     val measuring = vm.progress != null
-    val pts = if (queue.isNotEmpty()) queue else job.points
+    val pts = if (queue.isNotEmpty()) queue else vm.stakeablePoints()
     val idx = pts.indexOfFirst { it.name == target.name }
     TwoPane(vm,
         left = {
@@ -175,7 +176,7 @@ private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPo
                 }
             }
         },
-        right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, target.e to target.n, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
+        right = { m -> PlanView(vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, target.e to target.n, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers()) }
     )
 }
 
@@ -185,7 +186,7 @@ private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPo
 fun StakeLinesScreen(vm: AppViewModel) {
     val job = vm.job
     val t = LocalAppTheme.current
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf(vm.takeStakePresetPath()) }
     var addingLine by remember { mutableStateOf(false) }
     var addingPath by remember { mutableStateOf(false) }
     BackHandler(enabled = selected != null) { selected = null }
@@ -202,10 +203,10 @@ fun StakeLinesScreen(vm: AppViewModel) {
     ) {
         if (job == null) { NoJob(vm); return@ScreenFrame }
         @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
-        val chosen: DesignAlignment? = selected?.let { n -> job.alignments.firstOrNull { it.name == n } ?: job.lines.firstOrNull { it.name == n }?.let { DesignAlignment.fromLine(it) } }
+        val chosen: DesignAlignment? = selected?.let { n -> vm.findAlignment(n) }
         if (chosen == null) {
             ScrollBody {
-                if (job.lines.isEmpty() && job.alignments.isEmpty()) InfoText("Nothing to stake yet. Tap + for a line between two points, or Polyline / arc.")
+                if (job.lines.isEmpty() && job.alignments.isEmpty() && vm.designAlignments().isEmpty()) InfoText("Nothing to stake yet. Tap + for a line between two points, Polyline / arc, or link a DXF or LandXML file in Layers.")
                 job.lines.toList().forEach { l ->
                     Panel(onClick = { selected = l.name }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,6 +230,14 @@ fun StakeLinesScreen(vm: AppViewModel) {
                         }
                     }
                 }
+                val fromFiles = vm.designAlignments()
+                if (fromFiles.isNotEmpty()) SectionTitle("From linked design files")
+                fromFiles.forEach { a ->
+                    Panel(onClick = { selected = a.name }) {
+                        Text(a.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        InfoText("Length ${vm.fmtDist(a.length)} ${vm.unit.abbr()}")
+                    }
+                }
             }
         } else {
             AlignmentRun(vm, chosen)
@@ -246,7 +255,7 @@ private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
     val measuring = vm.progress != null
     val u = " " + vm.unit.abbr()
     var mode by remember(al.name) { mutableIntStateOf(0) }
-    var stationText by remember(al.name) { mutableStateOf(fmtNum(al.startStation, 3)) }
+    var stationText by remember(al.name) { mutableStateOf(fmtNum(vm.takeStakePresetStation() ?: al.startStation, 3)) }
     var offsetText by remember(al.name) { mutableStateOf("0") }
     var skewText by remember(al.name) { mutableStateOf("0") }
     var intervalText by remember(al.name) { mutableStateOf("10") }
@@ -338,7 +347,7 @@ private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
                 }
             }
         },
-        right = { m -> PlanView(job.points, vm.featureCodes, live?.ground?.let { it.e to it.n }, tgt, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
+        right = { m -> PlanView(vm.mapPoints(), vm.featureCodes, live?.ground?.let { it.e to it.n }, tgt, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers()) }
     )
 }
 

@@ -118,6 +118,7 @@ fun Router(vm: AppViewModel) {
             r == Feature.FEATURE_CODES -> FeatureCodesScreen(vm)
             r == Feature.APPEARANCE -> AppearanceScreen(vm)
             r == "labels" -> LabelsScreen(vm)
+            r == "layers" -> LayersScreen(vm)
             r.startsWith("device_edit:") -> DeviceEditScreen(vm, r.removePrefix("device_edit:"))
             r.startsWith("script_edit:") -> ScriptEditScreen(vm, r.removePrefix("script_edit:"))
             r.startsWith("style_edit:") -> StyleEditScreen(vm, r.removePrefix("style_edit:"))

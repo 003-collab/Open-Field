@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.ZoomIn
@@ -59,7 +60,12 @@ import androidx.compose.ui.unit.sp
 import com.openfield.core.config.ColorRole
 import com.openfield.core.gnss.Constellation
 import com.openfield.core.gnss.SatelliteInfo
-import com.openfield.core.survey.DesignLine
+import com.openfield.survey.HitKind
+import com.openfield.survey.MapAction
+import com.openfield.survey.MapHit
+import com.openfield.survey.MapMarker
+import com.openfield.survey.MapPath
+import com.openfield.survey.SnapMode
 import com.openfield.core.survey.FeatureCodeLibrary
 import com.openfield.core.survey.PointKind
 import com.openfield.core.survey.SurveyPoint
@@ -86,7 +92,7 @@ private class MapState {
     var scale by mutableDoubleStateOf(1.0)          // pixels per job unit
     var follow by mutableStateOf(false)
     var labels by mutableStateOf(true)
-    var selected by mutableStateOf<String?>(null)
+    var hit by mutableStateOf<MapHit?>(null)
     var width by mutableIntStateOf(0)
     var height by mutableIntStateOf(0)
 
@@ -116,11 +122,14 @@ fun PlanView(
     current: Pair<Double, Double>?,
     target: Pair<Double, Double>?,
     modifier: Modifier = Modifier,
-    lines: List<DesignLine> = emptyList(),
-    paths: List<List<Pair<Double, Double>>> = emptyList(),
+    paths: List<MapPath> = emptyList(),
     toolbar: Boolean = true,
     onPointTap: ((SurveyPoint) -> Unit)? = null,
-    linework: List<Pair<String, List<Pair<Double, Double>>>> = emptyList()
+    linework: List<Pair<String, List<Pair<Double, Double>>>> = emptyList(),
+    markers: List<MapMarker> = emptyList(),
+    snap: SnapMode = SnapMode.POINTS,
+    onSnapChange: ((SnapMode) -> Unit)? = null,
+    onAction: ((MapAction, MapHit) -> Unit)? = null
 ) {
     val t = LocalAppTheme.current
     val st = remember { MapState() }
@@ -134,15 +143,16 @@ fun PlanView(
     val unitLabel = LocalUnitLabel.current
     val currentState = rememberUpdatedState(current)
     val pointsState = rememberUpdatedState(points)
-    val linesState = rememberUpdatedState(lines)
     val pathsState = rememberUpdatedState(paths)
+    val markersState = rememberUpdatedState(markers)
+    val snapState = rememberUpdatedState(snap)
     val targetState = rememberUpdatedState(target)
 
     fun extents() {
         val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
         pointsState.value.forEach { xs.add(it.e); ys.add(it.n) }
-        linesState.value.forEach { xs.add(it.e1); ys.add(it.n1); xs.add(it.e2); ys.add(it.n2) }
-        pathsState.value.forEach { path -> path.forEach { xs.add(it.first); ys.add(it.second) } }
+        pathsState.value.forEach { path -> path.points.forEach { xs.add(it.first); ys.add(it.second) } }
+        markersState.value.forEach { xs.add(it.e); ys.add(it.n) }
         currentState.value?.let { xs.add(it.first); ys.add(it.second) }
         targetState.value?.let { xs.add(it.first); ys.add(it.second) }
         st.fit(xs, ys)
@@ -172,25 +182,56 @@ fun PlanView(
                 detectTapGestures(
                     onDoubleTap = { st.follow = false; extents() },
                     onTap = { o ->
-                        var best: SurveyPoint? = null; var bd = 28.dp.toPx()
+                        val tol = 28.dp.toPx()
+                        var best: MapHit? = null; var bd = tol
+                        fun consider(d: Float, h: MapHit) { if (d < bd) { bd = d; best = h } }
+                        var bestPoint: SurveyPoint? = null; var bpd = tol
                         for (p in pointsState.value) {
                             val d = hypot(st.sx(p.e) - o.x, st.sy(p.n) - o.y)
-                            if (d < bd) { bd = d; best = p }
+                            if (d < bpd) { bpd = d; bestPoint = p }
                         }
-                        st.selected = best?.name
-                        best?.let { onPointTap?.invoke(it) }
+                        bestPoint?.let { consider(bpd, MapHit(HitKind.JOB_POINT, it.name, it.e, it.n, it.z, code = it.code)) }
+                        for (m in markersState.value) consider(hypot(st.sx(m.e) - o.x, st.sy(m.n) - o.y), MapHit(HitKind.DESIGN_POINT, m.name, m.e, m.n, m.z, code = m.code))
+                        for (path in pathsState.value) for ((ve, vn) in path.points) consider(hypot(st.sx(ve) - o.x, st.sy(vn) - o.y), MapHit(HitKind.VERTEX, "Vertex of ${path.name}", ve, vn, null, path.name))
+                        if (best == null && snapState.value != SnapMode.POINTS) {
+                            // tapped location in world coordinates
+                            val we = st.cx + (o.x - st.width / 2f) / st.scale; val wn = st.cy - (o.y - st.height / 2f) / st.scale
+                            if (snapState.value == SnapMode.LINE) {
+                                for (path in pathsState.value) for (i in 0 until path.points.size - 1) {
+                                    val (e1, n1) = path.points[i]; val (e2, n2) = path.points[i + 1]
+                                    val dx = e2 - e1; val dy = n2 - n1; val len2 = dx * dx + dy * dy
+                                    if (len2 < 1e-12) continue
+                                    val u = (((we - e1) * dx + (wn - n1) * dy) / len2).coerceIn(0.0, 1.0)
+                                    val pe = e1 + u * dx; val pn = n1 + u * dy
+                                    consider(hypot(st.sx(pe) - o.x, st.sy(pn) - o.y), MapHit(HitKind.ON_LINE, "On ${path.name}", pe, pn, null, path.name))
+                                }
+                            }
+                            if (best == null && snapState.value == SnapMode.FREE) best = MapHit(HitKind.FREE, "Map location", we, wn, null)
+                        }
+                        st.hit = best
+                        if (best?.kind == HitKind.JOB_POINT) bestPoint?.let { onPointTap?.invoke(it) }
                     }
                 )
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
-            if (points.isEmpty() && lines.isEmpty() && paths.isEmpty() && current == null) {
+            if (points.isEmpty() && paths.isEmpty() && markers.isEmpty() && current == null) {
                 drawIntoCanvas { it.nativeCanvas.drawText("No points yet", 72.dp.toPx(), h / 2, paint.textFor(onSurface.copy(alpha = 0.6f), 14.sp.toPx())) }
             }
             for ((hex, path) in linework) for (i in 0 until path.size - 1) drawLine(parseColor(hex), Offset(st.sx(path[i].first), st.sy(path[i].second)), Offset(st.sx(path[i + 1].first), st.sy(path[i + 1].second)), strokeWidth = 1.5.dp.toPx())
-            for (path in paths) for (i in 0 until path.size - 1) drawLine(accent, Offset(st.sx(path[i].first), st.sy(path[i].second)), Offset(st.sx(path[i + 1].first), st.sy(path[i + 1].second)), strokeWidth = 2.dp.toPx())
-            for (l in lines) drawLine(accent, Offset(st.sx(l.e1), st.sy(l.n1)), Offset(st.sx(l.e2), st.sy(l.n2)), strokeWidth = 2.dp.toPx())
+            for (path in paths) {
+                val col = path.colorHex?.let { parseColor(it) } ?: accent
+                for (i in 0 until path.points.size - 1) drawLine(col, Offset(st.sx(path.points[i].first), st.sy(path.points[i].second)), Offset(st.sx(path.points[i + 1].first), st.sy(path.points[i + 1].second)), strokeWidth = 2.dp.toPx())
+            }
+            for (m in markers) {
+                val x = st.sx(m.e); val y = st.sy(m.n)
+                if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue
+                val r = 5.dp.toPx()
+                val diamond = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
+                drawPath(diamond, Color(0xFF5C7A99), style = Stroke(2.dp.toPx()))
+                if (st.labels && (markers.size <= 120 || st.scale > 0.5)) drawIntoCanvas { it.nativeCanvas.drawText(m.name, x + 7.dp.toPx(), y - 5.dp.toPx(), paint.textFor(onSurface.copy(alpha = 0.8f), 11.sp.toPx())) }
+            }
             val labelPaint = paint.textFor(onSurface, 11.sp.toPx())
             for (p in points) {
                 val x = st.sx(p.e); val y = st.sy(p.n)
@@ -199,9 +240,9 @@ fun PlanView(
                     PointKind.DESIGN -> accent; PointKind.CONTROL -> bad; else -> primary
                 }
                 if (p.kind == PointKind.DESIGN) drawCircle(col, 6.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx())) else drawCircle(col, 4.dp.toPx(), Offset(x, y))
-                if (p.name == st.selected) drawCircle(accent, 10.dp.toPx(), Offset(x, y), style = Stroke(2.5f.dp.toPx()))
                 if (st.labels && (points.size <= 120 || st.scale > 0.5)) drawIntoCanvas { it.nativeCanvas.drawText(p.name, x + 7.dp.toPx(), y - 5.dp.toPx(), labelPaint) }
             }
+            st.hit?.let { h -> drawCircle(accent, 11.dp.toPx(), Offset(st.sx(h.e), st.sy(h.n)), style = Stroke(2.5f.dp.toPx())) }
             if (target != null) {
                 val tx = st.sx(target.first); val ty = st.sy(target.second)
                 if (current != null) drawLine(bad.copy(alpha = 0.6f), Offset(st.sx(current.first), st.sy(current.second)), Offset(tx, ty), strokeWidth = 2.dp.toPx())
@@ -247,10 +288,11 @@ fun PlanView(
                     MapTool(Icons.Default.ZoomOutMap, "Zoom to extents") { st.follow = false; extents() }
                     MapTool(Icons.Default.MyLocation, "Follow position", active = st.follow, enabled = current != null) { st.follow = !st.follow }
                     MapTool(Icons.Default.Label, "Point names", active = st.labels) { st.labels = !st.labels }
+                    if (onSnapChange != null) MapTool(Icons.Default.GpsFixed, snap.label, active = snap != SnapMode.FREE) { onSnapChange(SnapMode.entries[(snap.ordinal + 1) % SnapMode.entries.size]) }
                 }
             }
         }
-        val sel = points.firstOrNull { it.name == st.selected }
+        val sel = st.hit
         if (sel != null) {
             Surface(
                 Modifier.align(Alignment.BottomStart).padding(6.dp), color = surface.copy(alpha = 0.95f),
@@ -258,7 +300,14 @@ fun PlanView(
             ) {
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(sel.name + if (sel.code.isNotBlank()) "  ${sel.code}" else "", fontWeight = FontWeight.Bold, color = onSurface)
-                    Text("N ${fmtNum(sel.n, 3)}   E ${fmtNum(sel.e, 3)}   Z ${fmtNum(sel.z, 3)}", style = MaterialTheme.typography.bodySmall, color = onSurface)
+                    Text("N ${fmtNum(sel.n, 3)}   E ${fmtNum(sel.e, 3)}" + (sel.z?.let { "   Z ${fmtNum(it, 3)}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = onSurface)
+                    if (onAction != null) {
+                        androidx.compose.foundation.layout.Row {
+                            androidx.compose.material3.TextButton(onClick = { onAction(MapAction.STAKE, sel) }) { Text("Stake") }
+                            if (sel.kind == HitKind.JOB_POINT) androidx.compose.material3.TextButton(onClick = { onAction(MapAction.MEASURE, sel) }) { Text("Measure") }
+                            androidx.compose.material3.TextButton(onClick = { onAction(MapAction.ADD_POINT, sel) }) { Text("Add point here") }
+                        }
+                    }
                 }
             }
         }

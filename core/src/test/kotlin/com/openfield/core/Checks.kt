@@ -860,6 +860,63 @@ fun main() {
         ok(gj.contains("LineString") && gj.contains("attr_Surface") && gj.contains("Asphalt"), "GeoJSON line and attribute")
     }
 
+    // ---------------- design files ----------------
+    check("DXF reader: points, lines, bulged polylines, arcs, circles, scaling and skipped entities") {
+        fun dxf(vararg ents: String) = "0\nSECTION\n2\nENTITIES\n" + ents.joinToString("") + "0\nENDSEC\n0\nEOF\n"
+        val text = dxf(
+            "0\nPOINT\n8\nCTRL\n10\n10.0\n20\n20.0\n30\n5.0\n",
+            "0\nLINE\n8\nFENCE\n10\n0\n20\n0\n30\n0\n11\n3\n21\n4\n31\n0\n",
+            "0\nLWPOLYLINE\n8\nBEND\n90\n2\n70\n0\n10\n0\n20\n0\n42\n1\n10\n10\n20\n0\n",
+            "0\nARC\n8\nCURVE\n10\n0\n20\n0\n40\n10\n50\n0\n51\n90\n",
+            "0\nCIRCLE\n8\nTANK\n10\n50\n20\n50\n40\n5\n",
+            "0\nTEXT\n8\nT\n1\nhello\n", "0\nSPLINE\n8\nS\n")
+        val r = DxfReader.read(text, "site.dxf", 2.0)
+        val f = r.file
+        eq(f.layers.map { it.name }.sorted(), listOf("BEND", "CTRL", "CURVE", "FENCE", "TANK"))
+        val pt = f.layer("CTRL").points[0]; near(pt.e, 20.0, 1e-9); near(pt.n, 40.0, 1e-9); near(pt.z, 10.0, 1e-9); eq(pt.name, "CTRL-1")
+        near(f.layer("FENCE").paths[0].alignment.length, 10.0, 1e-9, "3-4-5 line scaled by 2")
+        val bend = f.layer("BEND").paths[0].alignment; near(bend.length, PI * 10, 1e-9, "semicircle of radius 10 after scaling")
+        val mid = bend.pointAt(bend.length / 2, 0.0); near(mid.first, 10.0, 1e-9); near(mid.second, -10.0, 1e-9, "positive bulge turns anticlockwise")
+        val arc = f.layer("CURVE").paths[0].alignment; near(arc.length, 20 * PI / 2, 1e-9)
+        val ae = arc.pointAt(arc.endStation, 0.0); near(ae.first, 0.0, 1e-9); near(ae.second, 20.0, 1e-9)
+        val circ = f.layer("TANK").paths[0]; ok(circ.closed); near(circ.alignment.length, 2 * PI * 10, 1e-9)
+        ok(r.warnings.any { it.contains("TEXT") && it.contains("SPLINE") }, r.warnings.toString())
+        ok(DxfReader.read("garbage", "x", 1.0).warnings.isNotEmpty())
+    }
+    check("DXF written by this app reads back; design files survive JSON") {
+        val job = Job("D", utm18)
+        job.store(SurveyPoint("1", "EP START", e = 10.0, n = 10.0, z = 1.0), DuplicateAction.STORE_ANOTHER)
+        job.store(SurveyPoint("2", "EP", e = 20.0, n = 10.0, z = 2.0), DuplicateAction.STORE_ANOTHER)
+        job.store(SurveyPoint("3", "EP END", e = 20.0, n = 30.0, z = 3.0), DuplicateAction.STORE_ANOTHER)
+        val r = DxfReader.read(DxfExport.export(job), "round.dxf")
+        eq(r.file.pointCount, 3); eq(r.file.pathCount, 1)
+        near(r.file.layers.first { it.paths.isNotEmpty() }.paths[0].alignment.length, 30.0, 1e-9)
+        r.file.layers[0].visible = false
+        val back = DesignFilesJson.fromJson(DesignFilesJson.toJson(listOf(r.file)))[0]
+        eq(back.pointCount, 3); eq(back.pathCount, 1); eq(back.layers[0].visible, false); eq(back.layers.map { it.name }, r.file.layers.map { it.name })
+        near(back.layers.first { it.paths.isNotEmpty() }.paths[0].alignment.length, 30.0, 1e-9)
+    }
+    check("LandXML reader: points (N E Z), alignments with curves, parcels, unit conversion") {
+        val xml = """<?xml version="1.0"?><LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2">
+            <Units><Metric linearUnit="meter"/></Units>
+            <CgPoints><CgPoint name="1" code="CP">100 200 10</CgPoint><CgPoint name="2">101 201</CgPoint></CgPoints>
+            <Alignments><Alignment name="A" staStart="1000"><CoordGeom>
+              <Line><Start>0 0</Start><End>0 100</End></Line>
+              <Curve rot="cw" radius="50"><Start>0 100</Start><Center>-50 100</Center><End>-50 150</End></Curve>
+            </CoordGeom></Alignment></Alignments>
+            <Parcels><Parcel name="P1"><CoordGeom><Line><Start>0 0</Start><End>0 10</End></Line><Line><Start>0 10</Start><End>10 10</End></Line><Line><Start>10 10</Start><End>0 0</End></Line></CoordGeom></Parcel></Parcels>
+            <Surfaces><Surface name="S"/></Surfaces></LandXML>"""
+        val r = LandXmlReader.read(xml, "t.xml", LinearUnit.METER); val f = r.file
+        val p1 = f.layer("CgPoints").points[0]; eq(p1.name, "1"); eq(p1.code, "CP"); near(p1.e, 200.0, 1e-9); near(p1.n, 100.0, 1e-9); near(p1.z, 10.0, 1e-9)
+        near(f.layer("CgPoints").points[1].z, 0.0, 0.0)
+        val a = f.layer("Alignments").paths[0].alignment; near(a.length, 100 + 25 * PI, 1e-9); eq(a.startStation, 1000.0)
+        val end = a.pointAt(a.endStation, 0.0); near(end.first, 150.0, 1e-9); near(end.second, -50.0, 1e-9)
+        ok(f.layer("Parcels").paths[0].closed); ok(r.warnings.any { it.contains("surface") })
+        val ft = LandXmlReader.read(xml, "t.xml", LinearUnit.INTL_FOOT).file
+        near(ft.layer("CgPoints").points[0].e, 200.0 / 0.3048, 1e-9)
+        ok(runCatching { LandXmlReader.read("<!DOCTYPE x [<!ENTITY a \"b\">]><x/>", "bad", LinearUnit.METER) }.isFailure, "DOCTYPE is refused")
+    }
+
     println()
     println("$passed passed, ${failures.size} failed")
     if (failures.isNotEmpty()) { failures.forEach { println("  - $it") }; System.exit(1) }

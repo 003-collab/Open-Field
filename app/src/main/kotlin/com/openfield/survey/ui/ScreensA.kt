@@ -408,7 +408,9 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
     val rev = vm.pointsRev
     val style = vm.activeStyle
     var control by remember(mode) { mutableStateOf(mode == Feature.OBSERVED_CONTROL) }
-    var name by remember(rev, job?.name) { mutableStateOf(job?.freeName() ?: "") }
+    val presetName = remember { vm.takeMeasurePreset() }
+    val startRev = remember { rev }
+    var name by remember(rev, job?.name) { mutableStateOf(if (presetName != null && rev == startRev) presetName else job?.freeName() ?: "") }
     var code by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val attrValues = remember { mutableStateMapOf<String, String>() }
@@ -493,7 +495,7 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
                 PositionPanel(vm)
             },
             right = { m ->
-                PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths())
+                PlanView(vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers())
             }
         )
     }
@@ -541,7 +543,7 @@ fun ContinuousScreen(vm: AppViewModel) {
                 AntennaEditor(vm)
                 PositionPanel(vm)
             },
-            right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths(), linework = vm.lineworkPaths()) }
+            right = { m -> PlanView(vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers()) }
         )
     }
 }
