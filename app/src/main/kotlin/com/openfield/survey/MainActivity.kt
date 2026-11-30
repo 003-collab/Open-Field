@@ -44,6 +44,7 @@ import com.openfield.survey.ui.HomeScreen
 import com.openfield.survey.ui.ImportExportScreen
 import com.openfield.survey.ui.JobsScreen
 import com.openfield.survey.ui.LabelsScreen
+import com.openfield.survey.ui.LayersScreen
 import com.openfield.survey.ui.MeasureScreen
 import com.openfield.survey.ui.OpenFieldTheme
 import com.openfield.survey.ui.RealtimeScreen
