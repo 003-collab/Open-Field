@@ -91,6 +91,10 @@ class Job(
     val hasMultipleObservations: Boolean get() = records.values.any { it.size > 1 }
 
     val lines = ArrayList<DesignLine>()
+    /** Arcs and polylines (lines too, when keyed in as alignments) available for stake out. */
+    val alignments = ArrayList<Alignment>()
+    /** As-staked results with the design they were staked to, for the stakeout report. */
+    val stakeRecords = ArrayList<StakeRecord>()
     var nextPointName: String = "1"
     var styleId: String = ""
     var modifiedMillis: Long = createdMillis

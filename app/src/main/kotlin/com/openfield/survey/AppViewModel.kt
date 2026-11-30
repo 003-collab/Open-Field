@@ -337,6 +337,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addLine(l: DesignLine) { job?.lines?.add(l); pointsRev++; persistJob() }
+    fun addAlignment(a: Alignment) { job?.alignments?.add(a); pointsRev++; persistJob() }
+    fun deleteAlignment(a: Alignment) { job?.alignments?.remove(a); pointsRev++; persistJob() }
+    /** Alignments sampled into polylines (arcs every few degrees) for drawing on the map. */
+    fun designPaths(): List<List<Pair<Double, Double>>> = job?.alignments?.map { a ->
+        val pts = ArrayList<Pair<Double, Double>>()
+        var acc = 0.0
+        for (seg in a.segments) {
+            val steps = if (seg is ArcSegment) maxOf(4, (Math.toDegrees(Math.abs(seg.sweepRad)) / 3).toInt()) else 1
+            for (i in 0..steps) { if (i == 0 && pts.isNotEmpty()) continue; pts.add(a.pointAt(a.startStation + acc + seg.length * i / steps, 0.0)) }
+            acc += seg.length
+        }
+        pts
+    } ?: emptyList()
+
+    /** What a stake-out measurement is aimed at, so the stored point can be compared with the design in the report. */
+    data class StakeTarget(val name: String, val e: Double, val n: Double, val z: Double?, val station: Double? = null, val offset: Double? = null)
+    private var pendingStake: StakeTarget? = null
+    fun storeAsStaked(t: StakeTarget) {
+        val h = antennaMeasuredMetres()
+        if (h == null) { message = "Enter the antenna height"; return }
+        pendingStake = t
+        val err = startMeasure(MeasureSpec(null, "STAKED", MeasureMethod.TOPO, null, h, antennaMethod, "Staked ${t.name}"))
+        if (err != null) { pendingStake = null; message = err }
+    }
+
     fun deleteLine(l: DesignLine) { job?.lines?.remove(l); pointsRev++; persistJob() }
 
     /**
@@ -388,6 +413,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         override fun onLive(p: LivePosition) { live = p }
         override fun onProgress(p: MeasureProgress) { progress = p }
         override fun onPointStored(point: SurveyPoint) {
+            pendingStake?.let { t ->
+                if (point.code == "STAKED") { job?.stakeRecords?.add(StakeRecord(t.name, t.e, t.n, t.z, point.name, point.e, point.n, point.z, t.station, t.offset, point.timestampMillis)); pendingStake = null }
+            }
             pointsRev++; progress = null; persistJob()
             val pos = job?.find(point.name)
             message = when {
@@ -426,7 +454,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun finishMeasureEarly() { engine?.finishMeasureEarly() }
-    fun cancelMeasure() { engine?.cancelMeasure(); progress = null; duplicateRequest = null }
+    fun cancelMeasure() { pendingStake = null; engine?.cancelMeasure(); progress = null; duplicateRequest = null }
 
     fun startContinuous(code: String): String? {
         val e = engine ?: return "Open a job first"

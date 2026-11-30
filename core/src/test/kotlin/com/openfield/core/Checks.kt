@@ -13,7 +13,10 @@ import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -756,6 +759,58 @@ fun main() {
         eq(tag(a, "DeltaX"), "10.12345"); eq(tag(a, "DeltaY"), "-20.50000"); eq(tag(a, "DeltaZ"), "30.25000"); eq(tag(a, "RTK_Base"), "1234")
         near(tag(a, "VCVxy")!!.toDouble(), 1e-5, 1e-15); near(tag(a, "VCVzz")!!.toDouble(), 4e-4, 1e-15); eq(tag(a, "UnitVariance")!!.toDouble(), 1.0)
         ok(tag(b, "DeltaX") == null && tag(b, "QualityControl2") == null, "points without a vector get no vector elements")
+    }
+
+    // ---------------- alignments, slopes, stake records ----------------
+    check("alignments: station/offset and point-at round trip on lines, arcs and polylines") {
+        // east-going line, 100 m, then a 90 degree right-hand arc of radius 50 (centre south of the line end)
+        val arc = ArcSegment(100.0, 0.0, 100.0, -50.0, PI / 2)
+        near(arc.endE, 150.0, 1e-9); near(arc.endN, -50.0, 1e-9); near(arc.length, 50 * PI / 2, 1e-9)
+        val al = Alignment("A", listOf(LineSegment(0.0, 0.0, 100.0, 0.0), arc), 1000.0)
+        near(al.length, 100 + 25 * PI, 1e-9)
+        val l1 = al.locate(40.0, 5.0, null); near(l1.station, 1040.0, 1e-9); near(l1.offset, -5.0, 1e-9, "north of an east-going line is left")
+        val onArc = al.pointAt(1000.0 + 100.0 + 25 * PI / 2, 0.0)       // half-way round the arc
+        near(onArc.first, 100 + 50 * sin(PI / 4), 1e-9); near(onArc.second, -50 + 50 * cos(PI / 4), 1e-9)
+        val outside = al.pointAt(1000.0 + 100.0 + 25 * PI / 2, -3.0)      // left of a right-hand arc is outside it
+        val back = al.locate(outside.first, outside.second, null)
+        near(back.station, 1000.0 + 100.0 + 25 * PI / 2, 1e-9); near(back.offset, -3.0, 1e-9)
+        near(al.azimuthAt(1050.0), 90.0, 1e-9); near(al.azimuthAt(al.endStation), 180.0, 1e-9, "arc ends heading south")
+        val before = al.locate(-10.0, 2.0, null); ok(before.beyondEnds); near(before.station, 990.0, 1e-9)
+        val poly = Alignment.polyline("P", listOf(0.0 to 0.0, 10.0 to 0.0, 10.0 to 10.0))
+        val pl = poly.locate(12.0, 4.0, null); near(pl.station, 14.0, 1e-9); near(pl.offset, 2.0, 1e-9)
+        near(poly.pointAt(15.0, 1.0).first, 11.0, 1e-9, "heading north, right is east")
+    }
+    check("arc from endpoints and radius, both turning directions and sizes") {
+        val cw = ArcSegment.fromEndpoints(0.0, 0.0, 100.0, 0.0, 100.0, clockwise = true)!!
+        near(cw.endE, 100.0, 1e-9); near(cw.endN, 0.0, 1e-9); near(cw.radius, 100.0, 1e-9); ok(cw.centerN < 0, "clockwise minor arc: centre on the right (south)")
+        val ccw = ArcSegment.fromEndpoints(0.0, 0.0, 100.0, 0.0, 100.0, clockwise = false)!!
+        ok(ccw.centerN > 0); near(ccw.endE, 100.0, 1e-9)
+        val big = ArcSegment.fromEndpoints(0.0, 0.0, 100.0, 0.0, 100.0, clockwise = true, large = true)!!
+        ok(abs(big.sweepRad) > PI); near(big.endE, 100.0, 1e-6); near(big.endN, 0.0, 1e-6)
+        ok(ArcSegment.fromEndpoints(0.0, 0.0, 100.0, 0.0, 10.0, true) == null, "radius too small")
+    }
+    check("alignment elevation, skew offsets, stations, slope from line") {
+        val al = Alignment.line("L", 0.0, 0.0, 10.0, 100.0, 0.0, 20.0)
+        val r = al.locate(50.0, -2.0, 16.0); near(r.designZ!!, 15.0, 1e-9); near(r.cutFill!!, 1.0, 1e-9)
+        val sk = al.pointAtSkew(30.0, 10.0, 0.0); near(sk.first, 30.0, 1e-9); near(sk.second, -10.0, 1e-9)
+        val sk45 = al.pointAtSkew(30.0, 10.0, 45.0); near(sk45.first, 30.0 + 10 * sin(PI / 4), 1e-9); near(sk45.second, -10 * cos(PI / 4), 1e-9)
+        eq(al.stationsAt(40.0), listOf(0.0, 40.0, 80.0, 100.0))
+        near(SlopeStake.designZ(100.0, 0.5, -4.0), 102.0, 1e-12)
+        val c = SlopeStake.catchPoint(100.0, 0.5, 3.0, 102.0)!!; near(c.first, 4.0, 1e-12); near(c.second, 1.0, 1e-12)
+        ok(SlopeStake.catchPoint(100.0, 0.0, 3.0, 102.0) == null && SlopeStake.catchPoint(100.0, 0.5, 3.0, 98.0) == null)
+    }
+    check("alignments and stake records are saved in the job file; report CSV") {
+        val job = Job("S", utm18)
+        job.alignments.add(Alignment("Curve", listOf(LineSegment(0.0, 0.0, 100.0, 0.0), ArcSegment(100.0, 0.0, 100.0, -50.0, PI / 2)), 500.0, 1.0, 2.0))
+        job.stakeRecords.add(StakeRecord("D1", 10.0, 20.0, 5.0, "S1", 10.02, 19.99, 5.05, 502.0, -0.5, 1_700_000_000_000))
+        job.stakeRecords.add(StakeRecord("D2", 11.0, 21.0, null, "S2", 11.5, 21.0, 6.0))
+        val back = JobJson.fromJson(JobJson.toJson(job))
+        eq(back.alignments.size, 1); near(back.alignments[0].length, job.alignments[0].length, 1e-9); eq(back.alignments[0].startStation, 500.0)
+        ok(back.alignments[0].segments[1] is ArcSegment); near(back.alignments[0].z2!!, 2.0, 0.0)
+        eq(back.stakeRecords.size, 2); near(back.stakeRecords[0].deltaE, 0.02, 1e-12); ok(back.stakeRecords[1].deltaZ == null); eq(back.stakeRecords[0].station, 502.0)
+        val csv = StakeoutReport.csv(back.stakeRecords, tolerance = 0.05).trim().lines()
+        eq(csv.size, 3); ok(csv[1].contains(",Yes,")); ok(csv[2].contains(",No,"), csv[2])
+        eq(JobJson.fromJson(JobJson.toJson(Job("E", utm18))).alignments.size, 0)
     }
 
     println()

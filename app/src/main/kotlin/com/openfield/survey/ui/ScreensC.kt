@@ -129,6 +129,7 @@ fun ImportExportScreen(vm: AppViewModel) {
                     AppButton("DXF (points and names)", { save("${job.name}.dxf", DxfExport.export(job, vm.featureCodes)) }, Modifier.fillMaxWidth(), primary = false)
                     AppButton("Trimble JobXML (.jxl)", { save("${job.name}.jxl", JobXmlExport.export(job)) }, Modifier.fillMaxWidth(), primary = false)
                     AppButton("Vectors (CSV, ECEF + local)", { save("${job.name}_vectors.csv", VectorCsvExport.export(job)) }, Modifier.fillMaxWidth(), primary = false)
+                    AppButton("Stakeout report (CSV)", { save("${job.name}_stakeout.csv", com.openfield.core.survey.StakeoutReport.csv(job.stakeRecords, vm.unit.fromMeters(vm.activeStyle.stakeoutTolerance))) }, Modifier.fillMaxWidth(), primary = false, enabled = job.stakeRecords.isNotEmpty())
                     AppButton("LandXML", { save("${job.name}.xml", LandXmlExport.export(job)) }, Modifier.fillMaxWidth(), primary = false)
                     AppButton("OpenField job file (backup)", { save("${job.name}.ofjob", JobJson.toJson(job)) }, Modifier.fillMaxWidth(), primary = false)
                 }

@@ -117,6 +117,7 @@ fun PlanView(
     target: Pair<Double, Double>?,
     modifier: Modifier = Modifier,
     lines: List<DesignLine> = emptyList(),
+    paths: List<List<Pair<Double, Double>>> = emptyList(),
     toolbar: Boolean = true,
     onPointTap: ((SurveyPoint) -> Unit)? = null
 ) {
@@ -133,12 +134,14 @@ fun PlanView(
     val currentState = rememberUpdatedState(current)
     val pointsState = rememberUpdatedState(points)
     val linesState = rememberUpdatedState(lines)
+    val pathsState = rememberUpdatedState(paths)
     val targetState = rememberUpdatedState(target)
 
     fun extents() {
         val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
         pointsState.value.forEach { xs.add(it.e); ys.add(it.n) }
         linesState.value.forEach { xs.add(it.e1); ys.add(it.n1); xs.add(it.e2); ys.add(it.n2) }
+        pathsState.value.forEach { path -> path.forEach { xs.add(it.first); ys.add(it.second) } }
         currentState.value?.let { xs.add(it.first); ys.add(it.second) }
         targetState.value?.let { xs.add(it.first); ys.add(it.second) }
         st.fit(xs, ys)
@@ -181,9 +184,10 @@ fun PlanView(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
-            if (points.isEmpty() && lines.isEmpty() && current == null) {
+            if (points.isEmpty() && lines.isEmpty() && paths.isEmpty() && current == null) {
                 drawIntoCanvas { it.nativeCanvas.drawText("No points yet", 72.dp.toPx(), h / 2, paint.textFor(onSurface.copy(alpha = 0.6f), 14.sp.toPx())) }
             }
+            for (path in paths) for (i in 0 until path.size - 1) drawLine(accent, Offset(st.sx(path[i].first), st.sy(path[i].second)), Offset(st.sx(path[i + 1].first), st.sy(path[i + 1].second)), strokeWidth = 2.dp.toPx())
             for (l in lines) drawLine(accent, Offset(st.sx(l.e1), st.sy(l.n1)), Offset(st.sx(l.e2), st.sy(l.n2)), strokeWidth = 2.dp.toPx())
             val labelPaint = paint.textFor(onSurface, 11.sp.toPx())
             for (p in points) {

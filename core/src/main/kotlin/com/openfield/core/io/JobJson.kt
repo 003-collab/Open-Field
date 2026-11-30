@@ -26,8 +26,33 @@ object JobJson {
         }
     ).also { m ->
         // Only jobs with repeated observations carry the full history, so simple jobs stay identical to earlier files.
+        if (job.alignments.isNotEmpty()) m["alignments"] = job.alignments.map { alignmentMap(it) }
+        if (job.stakeRecords.isNotEmpty()) m["stakeRecords"] = job.stakeRecords.map { r ->
+            linkedMapOf<String, Any?>("design" to r.designName, "dE" to r.designE, "dN" to r.designN, "dZ" to r.designZ, "name" to r.stakedName,
+                "e" to r.stakedE, "n" to r.stakedN, "z" to r.stakedZ, "station" to r.station, "offset" to r.offset, "time" to r.timeMillis)
+        }
         if (job.hasMultipleObservations) m["observations"] = job.allRecords().map { pointMap(it) }
     }
+
+    private fun alignmentMap(a: Alignment): Map<String, Any?> = linkedMapOf(
+        "name" to a.name, "startStation" to a.startStation, "z1" to a.z1, "z2" to a.z2,
+        "segments" to a.segments.map { s ->
+            when (s) {
+                is LineSegment -> mapOf("t" to "line", "e1" to s.startE, "n1" to s.startN, "e2" to s.endE, "n2" to s.endN)
+                is ArcSegment -> mapOf("t" to "arc", "e1" to s.startE, "n1" to s.startN, "ce" to s.centerE, "cn" to s.centerN, "sweep" to s.sweepRad)
+            }
+        }
+    )
+
+    private fun alignmentFrom(o: Map<String, Any?>): Alignment = Alignment(
+        o["name"].asStr(),
+        o["segments"].asList().map { sv ->
+            val g = sv.asObj()
+            if (g["t"].asStr() == "arc") ArcSegment(g["e1"].asDouble(), g["n1"].asDouble(), g["ce"].asDouble(), g["cn"].asDouble(), g["sweep"].asDouble())
+            else LineSegment(g["e1"].asDouble(), g["n1"].asDouble(), g["e2"].asDouble(), g["n2"].asDouble())
+        },
+        o["startStation"].asDouble(), o["z1"].asDoubleOrNull(), o["z2"].asDoubleOrNull()
+    )
 
     private fun pointMap(p: SurveyPoint): Map<String, Any?> {
         val m = linkedMapOf<String, Any?>("name" to p.name, "code" to p.code, "kind" to p.kind.name, "method" to p.method.name, "e" to p.e, "n" to p.n, "z" to p.z)
@@ -82,6 +107,12 @@ object JobJson {
             val o = lm.asObj()
             job.lines.add(DesignLine(o["name"].asStr(), o["e1"].asDouble(), o["n1"].asDouble(), o["z1"].asDoubleOrNull(),
                 o["e2"].asDouble(), o["n2"].asDouble(), o["z2"].asDoubleOrNull(), o["startStation"].asDouble()))
+        }
+        m["alignments"]?.asList()?.forEach { job.alignments.add(alignmentFrom(it.asObj())) }
+        m["stakeRecords"]?.asList()?.forEach { rv ->
+            val o = rv.asObj()
+            job.stakeRecords.add(StakeRecord(o["design"].asStr(), o["dE"].asDouble(), o["dN"].asDouble(), o["dZ"].asDoubleOrNull(), o["name"].asStr(),
+                o["e"].asDouble(), o["n"].asDouble(), o["z"].asDouble(), o["station"].asDoubleOrNull(), o["offset"].asDoubleOrNull(), o["time"].asLong(0)))
         }
         job.nextPointName = m["nextPointName"].asStr("1")
         return job

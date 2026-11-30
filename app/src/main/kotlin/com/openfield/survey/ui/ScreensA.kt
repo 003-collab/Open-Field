@@ -458,7 +458,7 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
                 PositionPanel(vm)
             },
             right = { m ->
-                PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines)
+                PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths())
             }
         )
     }
@@ -506,7 +506,7 @@ fun ContinuousScreen(vm: AppViewModel) {
                 AntennaEditor(vm)
                 PositionPanel(vm)
             },
-            right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines) }
+            right = { m -> PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, m, job.lines, vm.designPaths()) }
         )
     }
 }

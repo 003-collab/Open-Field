@@ -41,7 +41,7 @@ fun MapScreen(vm: AppViewModel) {
         )
     ) {
         if (job == null) { NoJob(vm); return@ScreenFrame }
-        PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, Modifier.fillMaxSize().padding(6.dp), job.lines)
+        PlanView(job.points, vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, Modifier.fillMaxSize().padding(6.dp), job.lines, vm.designPaths())
     }
 }
 
