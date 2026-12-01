@@ -15,7 +15,8 @@ object Angles {
             val scale = 10.0.pow(max(0, decimals - 2))
             val rounded = Math.round(total * scale) / scale
             val d = (rounded / 3600).toInt(); val m = ((rounded % 3600) / 60).toInt(); val s = rounded % 60
-            "%d°%02d'%0${3 + max(0, decimals - 2)}.${max(0, decimals - 2)}f\"".format(d, m, s)
+            val sd = max(0, decimals - 2)
+            "%d°%02d'%0${2 + (if (sd > 0) 1 + sd else 0)}.${sd}f\"".format(d, m, s)
         }
     }
 
@@ -23,6 +24,7 @@ object Angles {
     fun parse(text: String): Double? {
         val t = text.trim()
         t.toDoubleOrNull()?.let { return it }
+        Bearings.parse(t)?.let { return it }
         val parts = t.replace("°", " ").replace("'", " ").replace("\"", " ").trim().split(Regex("\\s+")).mapNotNull { it.toDoubleOrNull() }
         if (parts.isEmpty() || parts.size > 3) return null
         val neg = t.startsWith("-")

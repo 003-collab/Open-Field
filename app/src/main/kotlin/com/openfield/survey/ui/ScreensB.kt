@@ -177,29 +177,7 @@ private fun PointDetailDialog(vm: AppViewModel, p: SurveyPoint, onDismiss: () ->
 // ------------------------------------------------------------------ cogo
 
 @Composable
-fun CogoScreen(vm: AppViewModel) {
-    val job = vm.job
-    var tab by remember { mutableIntStateOf(0) }
-    ScreenFrame(vm, label("tile.cogo")) {
-        if (job == null) { NoJob(vm); return@ScreenFrame }
-        @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
-        ScrollBody {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Inverse", "Point by azimuth", "Intersection").forEachIndexed { i, title ->
-                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(title) })
-                }
-            }
-            when (tab) {
-                0 -> CogoInverse(vm)
-                1 -> CogoPointByAz(vm)
-                else -> CogoIntersection(vm)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CogoInverse(vm: AppViewModel) {
+internal fun CogoInverse(vm: AppViewModel) {
     val job = vm.job ?: return
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
@@ -223,7 +201,7 @@ private fun CogoInverse(vm: AppViewModel) {
 }
 
 @Composable
-private fun CogoPointByAz(vm: AppViewModel) {
+internal fun CogoPointByAz(vm: AppViewModel) {
     val job = vm.job ?: return
     var from by remember { mutableStateOf("") }
     var az by remember { mutableStateOf("") }
@@ -252,7 +230,7 @@ private fun CogoPointByAz(vm: AppViewModel) {
 }
 
 @Composable
-private fun CogoIntersection(vm: AppViewModel) {
+internal fun CogoIntersection(vm: AppViewModel) {
     val job = vm.job ?: return
     var p1 by remember { mutableStateOf("") }
     var a1 by remember { mutableStateOf("") }

@@ -16,7 +16,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -915,6 +919,74 @@ fun main() {
         val ft = LandXmlReader.read(xml, "t.xml", LinearUnit.INTL_FOOT).file
         near(ft.layer("CgPoints").points[0].e, 200.0 / 0.3048, 1e-9)
         ok(runCatching { LandXmlReader.read("<!DOCTYPE x [<!ENTITY a \"b\">]><x/>", "bad", LinearUnit.METER) }.isFailure, "DOCTYPE is refused")
+    }
+
+    // ---------------- cogo tools ----------------
+    check("quadrant bearings parse and format; angle parser accepts them") {
+        near(Bearings.parse("N 45 30 00 E")!!, 45.5, 1e-9); near(Bearings.parse("S45°30'W")!!, 225.5, 1e-9)
+        near(Bearings.parse("s 10 e")!!, 170.0, 1e-9); near(Bearings.parse("N 10 W")!!, 350.0, 1e-9)
+        ok(Bearings.parse("N 100 E") == null && Bearings.parse("45") == null)
+        near(Angles.parse("N 30 E")!!, 30.0, 1e-9); near(Angles.parse("123.5")!!, 123.5, 1e-9)
+        eq(Bearings.format(225.5, 0), "S 45°30'00\" W"); eq(Bearings.format(350.0, 0), "N 10°00'00\" W")
+    }
+    check("arc solver: every pair of inputs gives the same curve") {
+        val full = ArcSolver.solve(mapOf(ArcParam.RADIUS to 100.0, ArcParam.DELTA to 60.0))!!
+        near(full.length, 100 * PI / 3, 1e-9); near(full.chord, 100.0, 1e-9); near(full.tangent, 100 * tan(PI / 6), 1e-9)
+        near(full.external, 100 * (1 / cos(PI / 6) - 1), 1e-9); near(full.middleOrdinate, 100 * (1 - cos(PI / 6)), 1e-9)
+        val pairs = listOf(ArcParam.RADIUS to full.radius, ArcParam.DELTA to full.deltaDeg, ArcParam.LENGTH to full.length, ArcParam.CHORD to full.chord, ArcParam.TANGENT to full.tangent)
+        for (i in pairs.indices) for (j in i + 1 until pairs.size) {
+            val r = ArcSolver.solve(mapOf(pairs[i], pairs[j])) ?: error("no solution for ${pairs[i].first} and ${pairs[j].first}")
+            near(r.radius, 100.0, 1e-6, "${pairs[i].first}+${pairs[j].first}"); near(r.deltaDeg, 60.0, 1e-6)
+        }
+        ok(ArcSolver.solve(mapOf(ArcParam.RADIUS to 10.0, ArcParam.CHORD to 25.0)) == null, "chord longer than the diameter")
+        ok(ArcSolver.solve(mapOf(ArcParam.LENGTH to 10.0, ArcParam.CHORD to 12.0)) == null && ArcSolver.solve(mapOf(ArcParam.RADIUS to 10.0)) == null)
+    }
+    check("triangle solutions: SSS, SAS, ASA, SSA with one and two answers") {
+        val sss = Triangles.solve(3.0, 4.0, 5.0, null, null, null)[0]; near(sss.angleC, 90.0, 1e-9); near(sss.area, 6.0, 1e-9)
+        val sas = Triangles.solve(3.0, 4.0, null, null, null, 90.0)[0]; near(sas.c, 5.0, 1e-9); near(sas.angleA, Math.toDegrees(atan2(3.0, 4.0)), 1e-9)
+        val asa = Triangles.solve(null, null, 10.0, 40.0, 60.0, null)[0]; near(asa.angleC, 80.0, 1e-9); near(asa.a, 10 * sin(PI * 40 / 180) / sin(PI * 80 / 180), 1e-9)
+        val one = Triangles.solve(10.0, 7.0, null, 60.0, null, null); eq(one.size, 1); near(one[0].angleA + one[0].angleB + one[0].angleC, 180.0, 1e-9)
+        val two = Triangles.solve(6.0, 10.0, null, 30.0, null, null); eq(two.size, 2, "ambiguous SSA"); ok(two.all { abs(it.angleA + it.angleB + it.angleC - 180) < 1e-9 && abs(it.a - 6.0) < 1e-9 && abs(it.b - 10.0) < 1e-9 })
+        ok(Triangles.solve(2.0, 10.0, null, 60.0, null, null).isEmpty(), "no triangle"); ok(Triangles.solve(1.0, 1.0, 5.0, null, null, null).isEmpty())
+    }
+    check("transforms: fit recovers rotation, scale and shift; pivot rotation") {
+        val truth = Transform2D.fromParts(100.0, -50.0, 30.0, 1.0002, 10.0, 20.0)
+        val src = listOf(0.0 to 0.0, 100.0 to 0.0, 100.0 to 100.0, 0.0 to 80.0)
+        val fit = Transform2D.fit(src.map { it to truth.apply(it.first, it.second) })!!
+        near(fit.transform.a, truth.a, 1e-9); near(fit.transform.b, truth.b, 1e-9); near(fit.transform.tE, truth.tE, 1e-7); near(fit.rms, 0.0, 1e-9)
+        val fixed = Transform2D.fit(src.map { it to truth.apply(it.first, it.second) }, fixScale = true)!!; near(fixed.transform.scale, 1.0, 1e-12); ok(fixed.rms > 0.01 && fixed.rms < 0.1)
+        val rot = Transform2D.fromParts(0.0, 0.0, 90.0, 1.0, 0.0, 0.0).apply(0.0, 10.0)   // north point turned 90 degrees clockwise goes east
+        near(rot.first, 10.0, 1e-9); near(rot.second, 0.0, 1e-9)
+        val pivot = Transform2D.fromParts(0.0, 0.0, 180.0, 1.0, 5.0, 5.0).apply(6.0, 5.0); near(pivot.first, 4.0, 1e-9); near(pivot.second, 5.0, 1e-9)
+        ok(Transform2D.fit(listOf((0.0 to 0.0) to (1.0 to 1.0))) == null)
+    }
+    check("traverse closure, precision and compass-rule adjustment") {
+        val legs = listOf(TraverseLeg(90.0, 100.0), TraverseLeg(180.0, 100.0), TraverseLeg(270.0, 100.1), TraverseLeg(0.0, 99.9))
+        val r = Traverse.compute(1000.0, 2000.0, legs, 1000.0, 2000.0)
+        near(r.perimeter, 400.0, 1e-9); near(r.misclosureE, -0.1, 1e-9); near(r.misclosureN, -0.1, 1e-9)
+        near(r.precisionRatio!!, 400.0 / hypot(0.1, 0.1), 1e-6)
+        near(r.adjusted.last().first, 1000.0, 1e-9); near(r.adjusted.last().second, 2000.0, 1e-9)
+        near(r.adjusted[1].first, 1100.0 + 0.1 * 100 / 400, 1e-9, "first leg takes a quarter of the correction")
+        val open = Traverse.compute(0.0, 0.0, legs.take(2)); eq(open.adjusted, open.raw); ok(open.precisionRatio == null)
+    }
+    check("cogo helpers: average, area, centroid, circle, subdividing") {
+        val avg = CogoTools.average(listOf(SurveyPoint("a", e = 0.0, n = 0.0, z = 3.0), SurveyPoint("b", e = 10.0, n = 4.0, z = 5.0)))!!; near(avg.e, 5.0, 1e-12); near(avg.n, 2.0, 1e-12); near(avg.z, 4.0, 1e-12)
+        val sq = listOf(0.0 to 0.0, 10.0 to 0.0, 10.0 to 20.0, 0.0 to 20.0)
+        near(Cogo.area(sq), 200.0, 1e-9); near(CogoTools.perimeter(sq), 60.0, 1e-9); near(CogoTools.perimeter(sq, closed = false), 40.0, 1e-9)
+        val cen = CogoTools.areaCentroid(sq)!!; near(cen.first, 5.0, 1e-9); near(cen.second, 10.0, 1e-9)
+        val c = CogoTools.circleThrough(10.0 to 0.0, 0.0 to 10.0, -10.0 to 0.0)!!; near(c.first, 0.0, 1e-9); near(c.second, 0.0, 1e-9); near(c.third, 10.0, 1e-9)
+        ok(CogoTools.circleThrough(0.0 to 0.0, 1.0 to 1.0, 2.0 to 2.0) == null)
+        val a = CogoTools.Position(0.0, 0.0, 0.0); val b = CogoTools.Position(30.0, 40.0, 10.0)
+        val d3 = CogoTools.divideLine(a, b, 3); eq(d3.size, 2); near(d3[0].e, 10.0, 1e-9); near(d3[1].z, 20.0 / 3, 1e-9)
+        eq(CogoTools.alongLine(a, b, 20.0).size, 2, "20 and 40 fit within 50"); eq(CogoTools.alongLine(a, b, 25.0).size, 2, "the end point is included when it falls on an interval")
+        eq(CogoTools.alongLine(a, b, 60.0).size, 0)
+    }
+    check("calculator: precedence, functions, angle modes and errors") {
+        near(Calculator.eval("2 + 3 * 4"), 14.0, 1e-12); near(Calculator.eval("(2 + 3) * 4"), 20.0, 1e-12); near(Calculator.eval("2 ^ 3 ^ 2"), 512.0, 1e-9)
+        near(Calculator.eval("-2 ^ 2"), -4.0, 1e-12); near(Calculator.eval("10 % 4"), 2.0, 1e-12); near(Calculator.eval("1.5e2 + 1"), 151.0, 1e-12)
+        near(Calculator.eval("sin(30)"), 0.5, 1e-12); near(Calculator.eval("sin(pi/6)", degrees = false), 0.5, 1e-12); near(Calculator.eval("atan2(1, 1)"), 45.0, 1e-9)
+        near(Calculator.eval("sqrt(3^2 + 4^2)"), 5.0, 1e-12); near(Calculator.eval("dms(45, 30, 36)"), 45.51, 1e-12); near(Calculator.eval("max(1, 5, 3) - min(4, 2)"), 3.0, 1e-12)
+        for (bad in listOf("1 / 0", "2 +", "foo(1)", "(1", "sqrt(-1)", "1 2", "")) ok(runCatching { Calculator.eval(bad) }.isFailure, "should reject '$bad'")
     }
 
     println()
