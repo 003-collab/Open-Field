@@ -12,8 +12,20 @@ android {
         applicationId = "com.openfield.survey"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // CI run number so each build can be installed over the last one
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "1.0.0"
+    }
+
+    // One fixed key for debug builds. Without it every CI run signs with a new random key and Android
+    // refuses to update the installed app ("App not installed"). Debug keys are not secret.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
