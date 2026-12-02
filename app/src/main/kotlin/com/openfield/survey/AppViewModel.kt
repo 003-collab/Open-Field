@@ -264,6 +264,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- jobs ----------------
     /** The New job screen's draft lives here so the coordinate system picker can be opened and closed without losing it. */
+    /** Project (folder) whose jobs are listed and where new jobs are created; "" is the unfiled jobs folder. */
+    var project by mutableStateOf("")
     var newJobName by mutableStateOf("")
     var newJobDescription by mutableStateOf("")
     var newJobSystem by mutableStateOf(CoordinateSystem.utm(18))
@@ -277,14 +279,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun createJob(name: String, cs: CoordinateSystem, description: String): String? {
         val n = name.trim()
         if (n.isEmpty()) return "Enter a job name"
-        val f = store.jobFile(n)
+        val f = store.jobFile(n, project)
         if (f.exists()) return "A job named '$n' already exists"
         val j = Job(n, cs, description, operator = config.operatorName)
         j.styleId = activeStyle.id
         job = j; jobFile = f
         pointsRev++
         store.atomicWrite(f, JobJson.toJson(j))
-        updateConfig { it.copy(lastJobFile = f.name) }
+        updateConfig { it.copy(lastJobFile = store.relPath(f)) }
         resetAntennaDefaults()
         rebuildEngine()
         return null
@@ -295,9 +297,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (j, warnings) = store.loadJob(f)
         stopContinuous(); engine?.cancelMeasure(); progress = null; duplicateRequest = null
         job = j; jobFile = f
+        project = if (f.parentFile == store.jobsDir) "" else f.parentFile?.name ?: ""
         designFiles = store.loadDesign(f)
         pointsRev++
-        updateConfig { it.copy(lastJobFile = f.name) }
+        updateConfig { it.copy(lastJobFile = store.relPath(f)) }
         resetAntennaDefaults()
         rebuildEngine()
         warnings.firstOrNull()?.let { message = it }
@@ -306,8 +309,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importJobText(text: String): String? = try {
         val (j, _) = store.loadJobText(text)
-        var f = store.jobFile(j.name); var n = 2
-        while (f.exists()) { f = store.jobFile("${j.name} ($n)"); n++ }
+        var f = store.jobFile(j.name, project); var n = 2
+        while (f.exists()) { f = store.jobFile("${j.name} ($n)", project); n++ }
         store.atomicWrite(f, text)
         openJob(f); null
     } catch (e: Exception) { "Not a valid OpenField job: ${e.message}" }
@@ -325,6 +328,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val text = JobJson.toJson(j)       // serialised on the main thread so it cannot race with edits
         io.execute { store.atomicWrite(f, text) }
     }
+
+    /** Saves the job properties edited on the Job properties screen. */
+    fun updateJobInfo(description: String, operator: String) { val j = job ?: return; j.description = description; j.operator = operator; pointsRev++; persistJob() }
 
     fun deletePoint(name: String) { if (job?.remove(name) == true) { pointsRev++; persistJob() } }
 

@@ -45,6 +45,10 @@ import com.openfield.survey.ui.ImportExportScreen
 import com.openfield.survey.ui.JobsScreen
 import com.openfield.survey.ui.LabelsScreen
 import com.openfield.survey.ui.LayersScreen
+import com.openfield.survey.ui.ProjectsScreen
+import com.openfield.survey.ui.ProjectJobsScreen
+import com.openfield.survey.ui.JobPropertiesScreen
+import com.openfield.survey.ui.UnitsScreen
 import com.openfield.survey.ui.MeasureScreen
 import com.openfield.survey.ui.OpenFieldTheme
 import com.openfield.survey.ui.RealtimeScreen
@@ -99,7 +103,10 @@ fun Router(vm: AppViewModel) {
     key(r) {   // fresh state for every screen, even two of the same kind with different ids
         when {
             r == "home" -> HomeScreen(vm)
-            r == Feature.JOBS -> JobsScreen(vm)
+            r == Feature.JOBS -> ProjectsScreen(vm)
+            r == "project_jobs" -> ProjectJobsScreen(vm)
+            r == "job_props" -> JobPropertiesScreen(vm)
+            r == "units" -> UnitsScreen(vm)
             r == Feature.MAP -> MapScreen(vm)
             r == "job_new" -> NewJobScreen(vm)
             r.startsWith("coord_library:") -> CoordLibraryScreen(vm, r.removePrefix("coord_library:"))

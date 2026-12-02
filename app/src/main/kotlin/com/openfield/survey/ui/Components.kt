@@ -496,7 +496,7 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         "measure" -> items(Feature.MEASURE_TOPO, Feature.MEASURE_CODES, Feature.CONTINUOUS_TOPO, Feature.OBSERVED_CONTROL, Feature.CALIBRATION)
         "stakeout" -> items(Feature.STAKE_POINTS, Feature.STAKE_LINES)
         "instrument" -> items(Feature.GNSS_STATUS, Feature.EQUIPMENT, Feature.REALTIME)
-        "settings" -> items(Feature.SURVEY_STYLES, Feature.COORDINATE_SYSTEMS, Feature.FEATURE_CODES, Feature.APPEARANCE)
+        "settings" -> items(Feature.SURVEY_STYLES, Feature.COORDINATE_SYSTEMS, Feature.FEATURE_CODES, Feature.APPEARANCE) + ("units" to "Units")
         else -> emptyList()
     }
     val onHeader = t.c(ColorRole.ON_HEADER)

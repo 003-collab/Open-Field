@@ -48,13 +48,19 @@ class Storage(root: File) {
     fun saveConfigText(text: String) = atomicWrite(configFile, text)
 
     // ---------------- jobs ----------------
-    fun jobFile(name: String) = File(jobsDir, safeName(name) + ".ofjob")
+    /** Projects are sub-folders of the jobs folder; jobs saved before projects existed stay in the folder itself ("Unfiled jobs"). */
+    fun projectDir(project: String): File = if (project.isEmpty()) jobsDir else File(jobsDir, safeName(project)).apply { mkdirs() }
+    fun jobFile(name: String, project: String = "") = File(projectDir(project), safeName(name) + ".ofjob")
+    fun relPath(f: File): String = try { f.relativeTo(jobsDir).path } catch (e: Exception) { f.name }
+    fun listProjects(): List<File> = (jobsDir.listFiles() ?: emptyArray()).filter { it.isDirectory }
+        .sortedByDescending { d -> maxOf(d.lastModified(), (d.listFiles() ?: emptyArray()).maxOfOrNull { it.lastModified() } ?: 0L) }
+    fun projectMillis(d: File): Long = maxOf(d.lastModified(), (d.listFiles() ?: emptyArray()).maxOfOrNull { it.lastModified() } ?: 0L)
     private fun designSidecar(f: File) = File(f.parentFile, f.nameWithoutExtension + ".design.json")
     /** Design files linked to a job live beside it so a large CAD file does not slow every point save. */
     fun loadDesign(jobFile: File): List<DesignFile> = try { val d = designSidecar(jobFile); if (d.exists()) DesignFilesJson.fromJson(d.readText()) else emptyList() } catch (e: Exception) { emptyList() }
     fun saveDesign(jobFile: File, files: List<DesignFile>) { val d = designSidecar(jobFile); if (files.isEmpty()) d.delete() else atomicWrite(d, DesignFilesJson.toJson(files)) }
     fun deleteDesign(jobFile: File) { designSidecar(jobFile).delete() }
-    fun listJobs(): List<File> = (jobsDir.listFiles() ?: emptyArray()).filter { it.extension == "ofjob" }.sortedByDescending { it.lastModified() }
+    fun listJobs(project: String = ""): List<File> = (projectDir(project).listFiles() ?: emptyArray()).filter { it.extension == "ofjob" }.sortedByDescending { it.lastModified() }
 
     private val geoidCache = HashMap<String, GeoidModel?>()
     val geoidResolver: (String) -> GeoidModel? = { name -> geoidCache.getOrPut(name) { loadGeoid(name) } }
