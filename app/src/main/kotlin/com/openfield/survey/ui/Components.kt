@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.*
+import com.openfield.core.config.Feature
 import com.openfield.survey.MapMode
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
