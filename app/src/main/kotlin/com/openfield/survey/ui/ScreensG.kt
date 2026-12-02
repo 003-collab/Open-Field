@@ -239,7 +239,7 @@ fun StakeLinesScreen(vm: AppViewModel) {
                 }
             }
         } else {
-            AlignmentRun(vm, chosen)
+            AlignmentRun(vm, chosen) { selected = null }
         }
     }
     if (addingLine) AddLineDialog(vm) { addingLine = false }
@@ -247,7 +247,7 @@ fun StakeLinesScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
+private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment, onEsc: () -> Unit) {
     val job = vm.job ?: return
     val t = LocalAppTheme.current
     val live = vm.live
@@ -324,12 +324,9 @@ private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
             if (tgt != null) GuidancePanel(vm, tgt.first, tgt.second, tgtZ)
             AntennaEditor(vm)
             MeasureProgressPanel(vm)
-            ActionBar {
-                if (measuring) {
-                    AppButton("Cancel", { vm.cancelMeasure() }, primary = false)
-                    AppButton("Store now", { vm.finishMeasureEarly() }, color = t.c(ColorRole.ACCENT))
-                } else {
-                    AppButton("Store as-staked", {
+            SoftKeys(
+                if (measuring) listOf(SoftKey("Cancel", { vm.cancelMeasure() }), SoftKey("Store now", { vm.finishMeasureEarly() }, primary = true))
+                else listOf(SoftKey("Esc", onEsc), SoftKey("Store", {
                         val r = live?.let { al.locate(it.ground.e, it.ground.n, it.ground.z) }
                         val target = when {
                             tgt != null -> AppViewModel.StakeTarget("${al.name} ${fmtNum(st ?: 0.0, 3)}", tgt.first, tgt.second, tgtZ, st, off)
@@ -342,9 +339,8 @@ private fun AlignmentRun(vm: AppViewModel, al: DesignAlignment) {
                             else -> null
                         }
                         if (target != null) vm.storeAsStaked(target)
-                    }, enabled = live != null && vm.antennaError == null)
-                }
-            }
+                    }, enabled = live != null && vm.antennaError == null, primary = true))
+            )
         },
         right = { m -> PlanView(vm.mapPoints(), vm.featureCodes, live?.ground?.let { it.e to it.n }, tgt, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers()) }
     )

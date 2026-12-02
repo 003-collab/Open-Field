@@ -220,20 +220,44 @@ data class SoftKey(val label: String, val onClick: () -> Unit, val enabled: Bool
 @Composable
 fun SoftKeyBar(keys: List<SoftKey>) {
     val t = LocalAppTheme.current
-    val ordered = if (LocalLeftHanded.current) keys.reversed() else keys
-    Row(Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).navigationBarsPadding()) {
-        ordered.forEachIndexed { i, k ->
-            val bg = if (k.primary) t.c(ColorRole.PRIMARY) else Color.Transparent
-            val fg = if (k.primary) t.c(ColorRole.ON_PRIMARY) else t.c(ColorRole.ON_HEADER)
-            Box(
-                Modifier.weight(1f).height(56.dp * LocalTouch.current).background(bg)
-                    .then(if (k.enabled) Modifier.clickable { k.onClick() } else Modifier),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(k.label, color = fg.copy(alpha = if (k.enabled) 1f else 0.4f), fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).navigationBarsPadding()) {
+        // on a tablet the bar has eight fixed slots like a controller, with the primary key in the last one; on a phone only the keys in use are shown
+        val slots: List<SoftKey?> = if (maxWidth >= 600.dp) {
+            val primary = keys.firstOrNull { it.primary }
+            val others = keys.filter { it !== primary }.take(7)
+            others + List(7 - others.size) { null } + listOf(primary)
+        } else keys.filter { !it.primary } + keys.filter { it.primary }
+        val ordered = if (LocalLeftHanded.current) slots.reversed() else slots
+        Row(Modifier.fillMaxWidth()) {
+            ordered.forEachIndexed { i, k ->
+                val bg = if (k?.primary == true) t.c(ColorRole.PRIMARY) else Color.Transparent
+                val fg = if (k?.primary == true) t.c(ColorRole.ON_PRIMARY) else t.c(ColorRole.ON_HEADER)
+                Box(
+                    Modifier.weight(1f).height(56.dp * LocalTouch.current).background(bg)
+                        .then(if (k != null && k.enabled) Modifier.clickable { k.onClick() } else Modifier),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (k != null) Text(k.label, color = fg.copy(alpha = if (k.enabled) 1f else 0.4f), fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center)
+                }
+                if (i < ordered.size - 1) Box(Modifier.width(1.dp).height(56.dp * LocalTouch.current).background(Color.Black.copy(alpha = 0.25f)))
             }
-            if (i < ordered.size - 1) Box(Modifier.width(1.dp).height(56.dp * LocalTouch.current).background(t.c(ColorRole.ON_HEADER).copy(alpha = 0.18f)))
         }
+    }
+}
+
+/** Lets a screen's inner content supply the bottom soft keys (for screens whose state lives below the ScreenFrame call). */
+val LocalKeyHost = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<List<SoftKey>?>?> { null }
+
+@Composable
+fun SoftKeys(keys: List<SoftKey>) {
+    val host = LocalKeyHost.current ?: return
+    val latest = androidx.compose.runtime.rememberUpdatedState(keys)
+    val signature = keys.map { Triple(it.label, it.enabled, it.primary) }
+    // new proxy keys only when labels or states change, so recomposition cannot loop; clicks always go to the newest lambdas
+    val proxy = remember(signature) { keys.mapIndexed { i, k -> SoftKey(k.label, { latest.value.getOrNull(i)?.onClick?.invoke() }, k.enabled, k.primary) } }
+    androidx.compose.runtime.DisposableEffect(proxy) {
+        host.value = proxy
+        onDispose { if (host.value === proxy) host.value = null }
     }
 }
 
@@ -249,6 +273,8 @@ fun ScreenFrame(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val t = LocalAppTheme.current
+    val hosted = remember { mutableStateOf<List<SoftKey>?>(null) }
+    val keys = softKeys ?: hosted.value ?: listOf(SoftKey("Esc", { if (onBack != null) onBack() else vm.back() }))
     Column(Modifier.fillMaxSize().background(t.c(ColorRole.BACKGROUND))) {
         Row(
             Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp),
@@ -267,8 +293,10 @@ fun ScreenFrame(
             if (menuOpen) MainMenuDialog(vm) { menuOpen = false }
         }
         if (showStatus) StatusStrip(vm)
-        Column(Modifier.weight(1f).fillMaxWidth().then(if (softKeys == null) Modifier.navigationBarsPadding() else Modifier), content = content)
-        if (softKeys != null) SoftKeyBar(softKeys)
+        androidx.compose.runtime.CompositionLocalProvider(LocalKeyHost provides hosted) {
+            Column(Modifier.weight(1f).fillMaxWidth(), content = content)
+        }
+        SoftKeyBar(keys)
     }
 }
 
