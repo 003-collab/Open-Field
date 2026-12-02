@@ -58,7 +58,22 @@ fun StakePointsScreen(vm: AppViewModel) {
     val selected = remember { mutableStateListOf<String>() }
     var relative by remember { mutableStateOf(false) }
     BackHandler(enabled = target != null) { target = null }
-    ScreenFrame(vm, label("tile.stake_points"), onBack = { if (target != null) target = null else vm.back() }, actions = { if (target != null) MapModeButtons(vm) }) {
+    var useZ by remember(target?.name) { mutableStateOf((target?.z ?: 0.0) != 0.0) }
+    val runTarget = target
+    val runPts = if (queue.isNotEmpty()) queue else if (runTarget != null) vm.stakeablePoints() else emptyList()
+    val runIdx = runPts.indexOfFirst { it.name == runTarget?.name }
+    val runMeasuring = vm.progress != null
+    val runKeys = if (runTarget == null) null else if (runMeasuring) listOf(
+        SoftKey("Cancel", { vm.cancelMeasure() }), SoftKey("Store now", { vm.finishMeasureEarly() }, primary = true)
+    ) else listOf(
+        SoftKey("Esc", { target = null }),
+        SoftKey("Previous", { if (runIdx > 0) target = runPts[runIdx - 1] }, enabled = runIdx > 0),
+        SoftKey("Next", { if (runIdx in 0 until runPts.size - 1) target = runPts[runIdx + 1] }, enabled = runIdx in 0 until runPts.size - 1),
+        SoftKey("Store", {
+            vm.storeAsStaked(AppViewModel.StakeTarget(runTarget.name, runTarget.e, runTarget.n, if (useZ) runTarget.z else null))
+        }, enabled = vm.live != null && vm.antennaError == null, primary = true)
+    )
+    ScreenFrame(vm, label("tile.stake_points"), onBack = { if (target != null) target = null else vm.back() }, actions = { if (target != null) MapModeButtons(vm) }, softKeys = runKeys) {
         if (job == null) { NoJob(vm); return@ScreenFrame }
         @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
         val tgt = target
@@ -96,7 +111,7 @@ fun StakePointsScreen(vm: AppViewModel) {
                 }
             }
         } else {
-            StakeRun(vm, tgt, queue) { target = it }
+            StakeRun(vm, tgt, queue, useZ, { useZ = it }) { target = it }
         }
     }
     if (relative && job != null) RelativePointDialog(vm, { relative = false }) { p -> relative = false; queue = emptyList(); target = p }
@@ -137,11 +152,9 @@ private fun RelativePointDialog(vm: AppViewModel, onDismiss: () -> Unit, onTarge
 }
 
 @Composable
-private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPoint>, onTarget: (SurveyPoint) -> Unit) {
+private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPoint>, useZ: Boolean, onUseZ: (Boolean) -> Unit, onTarget: (SurveyPoint) -> Unit) {
     val job = vm.job ?: return
     val t = LocalAppTheme.current
-    var useZ by remember(target.name) { mutableStateOf(target.z != 0.0) }
-    val measuring = vm.progress != null
     val pts = if (queue.isNotEmpty()) queue else vm.stakeablePoints()
     val idx = pts.indexOfFirst { it.name == target.name }
     TwoPane(vm,
@@ -155,26 +168,12 @@ private fun StakeRun(vm: AppViewModel, target: SurveyPoint, queue: List<SurveyPo
                 KeyValue(label("field.elevation"), vm.fmtDist(target.z), mono = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Include elevation (cut/fill)", Modifier.weight(1f))
-                    Switch(checked = useZ, onCheckedChange = { useZ = it })
+                    Switch(checked = useZ, onCheckedChange = onUseZ)
                 }
             }
             GuidancePanel(vm, target.e, target.n, if (useZ) target.z else null)
             AntennaEditor(vm)
             MeasureProgressPanel(vm)
-            ActionBar {
-                AppButton("Previous", { if (idx > 0) onTarget(pts[idx - 1]) }, primary = false, enabled = idx > 0 && !measuring)
-                AppButton("Next", { if (idx in 0 until pts.size - 1) onTarget(pts[idx + 1]) }, primary = false, enabled = idx in 0 until pts.size - 1 && !measuring)
-            }
-            ActionBar {
-                if (measuring) {
-                    AppButton("Cancel", { vm.cancelMeasure() }, primary = false)
-                    AppButton("Store now", { vm.finishMeasureEarly() }, color = t.c(ColorRole.ACCENT))
-                } else {
-                    AppButton("Store as-staked", {
-                        vm.storeAsStaked(AppViewModel.StakeTarget(target.name, target.e, target.n, if (useZ) target.z else null))
-                    }, enabled = vm.live != null && vm.antennaError == null)
-                }
-            }
         },
         right = { m -> PlanView(vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, target.e to target.n, m, vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers()) }
     )

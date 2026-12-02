@@ -471,11 +471,11 @@ fun StatusStrip(vm: AppViewModel) {
 }
 
 @Composable
-fun BigValue(label: String, value: String, modifier: Modifier = Modifier, color: Color? = null) {
+fun BigValue(label: String, value: String, modifier: Modifier = Modifier, color: Color? = null, size: Int = 26) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
         Text(
-            value, fontSize = 26.sp * LocalAppTheme.current.fontScale.toFloat(), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+            value, fontSize = size.sp * LocalAppTheme.current.fontScale.toFloat(), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
             color = color ?: MaterialTheme.colorScheme.onSurface, maxLines = 1
         )
     }

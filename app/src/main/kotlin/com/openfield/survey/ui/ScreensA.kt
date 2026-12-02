@@ -277,10 +277,10 @@ fun GuidancePanel(vm: AppViewModel, tgtE: Double, tgtN: Double, tgtZ: Double?) {
             GuidanceArrow(angle, g.withinTolerance, Modifier.size(140.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                BigValue("Distance", vm.fmtDist(g.distance) + u, color = col)
-                BigValue(if (g.forward >= 0) label("stake.goForward") else label("stake.goBack"), vm.fmtDist(abs(g.forward)) + u, color = col)
-                BigValue(if (g.right >= 0) label("stake.goRight") else label("stake.goLeft"), vm.fmtDist(abs(g.right)) + u, color = col)
-                if (tgtZ != null) BigValue(if (g.deltaZ >= 0) label("stake.cut") else label("stake.fill"), vm.fmtDist(abs(g.deltaZ)) + u, color = col)
+                BigValue("Distance", vm.fmtDist(g.distance) + u, color = col, size = 38)
+                BigValue(if (g.forward >= 0) label("stake.goForward") else label("stake.goBack"), vm.fmtDist(abs(g.forward)) + u, color = col, size = 38)
+                BigValue(if (g.right >= 0) label("stake.goRight") else label("stake.goLeft"), vm.fmtDist(abs(g.right)) + u, color = col, size = 38)
+                if (tgtZ != null) BigValue(if (g.deltaZ >= 0) label("stake.cut") else label("stake.fill"), vm.fmtDist(abs(g.deltaZ)) + u, color = col, size = 38)
             }
         }
         KeyValue("Azimuth to point", vm.fmtAngle(g.azimuthToTargetDeg))
