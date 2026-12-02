@@ -260,6 +260,9 @@ fun ScreenFrame(
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1
             )
             actions()
+            var menuOpen by remember { mutableStateOf(false) }
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.Menu, contentDescription = "Menu", tint = t.c(ColorRole.ON_HEADER)) }
+            if (menuOpen) MainMenuDialog(vm) { menuOpen = false }
         }
         if (showStatus) StatusStrip(vm)
         Column(Modifier.weight(1f).fillMaxWidth().then(if (softKeys == null) Modifier.navigationBarsPadding() else Modifier), content = content)
@@ -473,5 +476,43 @@ fun BigValue(label: String, value: String, modifier: Modifier = Modifier, color:
             value, fontSize = 26.sp * LocalAppTheme.current.fontScale.toFloat(), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
             color = color ?: MaterialTheme.colorScheme.onSurface, maxLines = 1
         )
+    }
+}
+
+
+/** Access-style main menu: every function in grouped lists, opened from the hamburger button on any screen. */
+@Composable
+fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    val t = LocalAppTheme.current
+    val tiles = vm.config.layout.visibleTiles().map { it.id }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(color = t.c(ColorRole.SURFACE), shape = RoundedCornerShape(t.cornerRadiusDp.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onDismiss(); vm.home() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Map, null, tint = t.c(ColorRole.PRIMARY)); Spacer(Modifier.width(14.dp))
+                    Text("Map (home)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                }
+                for (g in Feature.Group.values()) {
+                    val ids = tiles.filter { Feature.group(it) == g && it != Feature.MAP }
+                    if (ids.isEmpty()) continue
+                    Text(
+                        label(g.labelKey).uppercase(), Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).padding(horizontal = 16.dp, vertical = 6.dp),
+                        color = t.c(ColorRole.ON_HEADER), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold
+                    )
+                    for (id in ids) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onDismiss(); vm.go(id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(featureIcon(id), null, tint = t.c(ColorRole.PRIMARY)); Spacer(Modifier.width(14.dp))
+                            Text(label("tile.$id"), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

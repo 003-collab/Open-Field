@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Place
@@ -296,12 +297,13 @@ fun GuidancePanel(vm: AppViewModel, tgtE: Double, tgtN: Double, tgtZ: Double?) {
 fun HomeScreen(vm: AppViewModel) {
     val t = LocalAppTheme.current
     val layout = vm.config.layout
-    val tiles = layout.visibleTiles()
+    var menuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(t.c(ColorRole.BACKGROUND))) {
         Row(
-            Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.Menu, contentDescription = "Menu", tint = t.c(ColorRole.ON_HEADER)) }
             Column(Modifier.weight(1f)) {
                 Text("OpenField", color = t.c(ColorRole.ON_HEADER), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(vm.job?.name ?: "No job open", color = t.c(ColorRole.ON_HEADER).copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
@@ -320,34 +322,25 @@ fun HomeScreen(vm: AppViewModel) {
                 vm.loadErrors.take(4).forEach { InfoText(it) }
             }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(layout.homeColumns),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f).navigationBarsPadding()
-        ) {
-            items(tiles, key = { it.id }) { tile ->
-                val shape = RoundedCornerShape(t.cornerRadiusDp.dp)
-                Surface(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp * LocalTouch.current).clickable { vm.go(tile.id) },
-                    color = t.c(ColorRole.SURFACE), contentColor = t.c(ColorRole.ON_SURFACE), shape = shape,
-                    border = androidx.compose.foundation.BorderStroke(if (tile.favorite) 2.dp else 1.dp, if (tile.favorite) t.c(ColorRole.ACCENT) else t.c(ColorRole.OUTLINE))
-                ) {
-                    Box(Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
-                        ) {
-                            Icon(featureIcon(tile.id), contentDescription = null, tint = t.c(ColorRole.PRIMARY), modifier = Modifier.size(36.dp * LocalTouch.current))
-                            Text(label("tile.${tile.id}"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (tile.favorite) Icon(Icons.Default.Star, null, tint = t.c(ColorRole.ACCENT), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp))
-                    }
-                }
-            }
+        val job = vm.job
+        @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            if (job == null) NoJob(vm)
+            else PlanView(
+                vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, Modifier.fillMaxSize().padding(6.dp),
+                vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers(),
+                snap = vm.snapMode, onSnapChange = { vm.snapMode = it }, onAction = { a, h -> vm.mapAction(a, h) }
+            )
         }
+        SoftKeyBar(listOf(
+            SoftKey(label("tile.${Feature.JOBS}"), { vm.go(Feature.JOBS) }),
+            SoftKey("Layers", { vm.go("layers") }, enabled = job != null),
+            SoftKey("Review", { vm.go(Feature.REVIEW_JOB) }, enabled = job != null),
+            SoftKey(label("tile.${Feature.STAKE_POINTS}"), { vm.go(Feature.STAKE_POINTS) }, enabled = job != null),
+            SoftKey(label("tile.measure_topo"), { vm.go(Feature.MEASURE_TOPO) }, enabled = job != null, primary = true)
+        ))
     }
+    if (menuOpen) MainMenuDialog(vm) { menuOpen = false }
 }
 
 // ------------------------------------------------------------------ jobs
