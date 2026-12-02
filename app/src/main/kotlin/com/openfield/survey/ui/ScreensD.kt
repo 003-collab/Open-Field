@@ -99,12 +99,10 @@ fun TextEditorScreen(
                 }
             }
             extraActions(text)
-            ActionBar {
-                AppButton("Save", {
-                    val e = try { onSave(text) } catch (ex: Exception) { ex.message ?: ex.javaClass.simpleName }
-                    if (e == null) { vm.message = "Saved"; vm.back() } else error = e
-                })
-            }
+            SoftKeys(listOf(SoftKey("Esc", { vm.back() }), SoftKey("Save", {
+                val e = try { onSave(text) } catch (ex: Exception) { ex.message ?: ex.javaClass.simpleName }
+                if (e == null) { vm.message = "Saved"; vm.back() } else error = e
+            }, primary = true)))
         }
     }
 }
@@ -145,10 +143,7 @@ fun EquipmentScreen(vm: AppViewModel) {
                 }
                 Text(stateText, color = t.c(if (vm.connection == ConnectionState.CONNECTED) ColorRole.GOOD else if (vm.connection == ConnectionState.ERROR) ColorRole.BAD else ColorRole.ON_SURFACE))
                 val connected = vm.connection == ConnectionState.CONNECTED || vm.connection == ConnectionState.CONNECTING || vm.connection == ConnectionState.ERROR
-                ActionBar {
-                    if (connected) AppButton(label("action.disconnect"), { vm.disconnect() }, color = t.c(ColorRole.BAD))
-                    else AppButton(label("action.connect"), { vm.connect() })
-                }
+                SoftKeys(listOf(SoftKey("Esc", { vm.back() }), SoftKey(if (connected) label("action.disconnect") else label("action.connect"), { if (connected) vm.disconnect() else vm.connect() }, primary = true)))
             }
 
             SectionTitle("Receiver profiles   (survey style: ${vm.activeStyle.name})")
@@ -248,10 +243,7 @@ fun RealtimeScreen(vm: AppViewModel) {
                 if (state == NtripState.CONNECTED) KeyValue("Received", fmtNum(vm.ntripBytes / 1024.0, 1) + " KB")
                 if (vm.connection != ConnectionState.CONNECTED) InfoText("Connect the receiver first (Equipment) so corrections have somewhere to go.", color = t.c(ColorRole.WARNING))
                 val running = state == NtripState.CONNECTED || state == NtripState.CONNECTING || state == NtripState.ERROR
-                ActionBar {
-                    if (running) AppButton("Stop", { vm.stopNtrip() }, color = t.c(ColorRole.BAD))
-                    else AppButton("Start", { vm.startNtrip() }, enabled = vm.activeNtrip != null)
-                }
+                SoftKeys(listOf(SoftKey("Esc", { vm.back() }), SoftKey(if (running) "Stop" else "Start", { if (running) vm.stopNtrip() else vm.startNtrip() }, enabled = running || vm.activeNtrip != null, primary = true)))
             }
             SectionTitle("Connections   (survey style: ${vm.activeStyle.name})")
             if (vm.ntripProfiles.isEmpty()) InfoText("No connections yet. Add your NTRIP caster, mountpoint and login.")
