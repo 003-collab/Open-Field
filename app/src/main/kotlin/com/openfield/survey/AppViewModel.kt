@@ -329,6 +329,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         io.execute { store.atomicWrite(f, text) }
     }
 
+    val openJobFile: File? get() = jobFile
+    fun deleteProject(d: File) { if (jobFile?.parentFile == d) closeJob(); d.deleteRecursively(); pointsRev++ }
+
     /** Saves the job properties edited on the Job properties screen. */
     fun updateJobInfo(description: String, operator: String) { val j = job ?: return; j.description = description; j.operator = operator; pointsRev++; persistJob() }
 

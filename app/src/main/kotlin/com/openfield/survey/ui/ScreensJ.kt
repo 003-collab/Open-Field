@@ -109,8 +109,7 @@ fun ProjectsScreen(vm: AppViewModel) {
     )
     deleting?.let { d ->
         ConfirmDialog("Delete project?", "'${d.name}' and every job inside it will be deleted from this device.", "Delete", {
-            if (vm.jobFile?.parentFile == d) vm.closeJob()
-            d.deleteRecursively(); stamp++; vm.pointsRev++; selected = null; deleting = null
+            vm.deleteProject(d); stamp++; selected = null; deleting = null
         }, { deleting = null })
     }
 }
@@ -140,7 +139,7 @@ fun ProjectJobsScreen(vm: AppViewModel) {
         LazyColumn(Modifier.fillMaxSize()) {
             if (shown.isEmpty()) item { InfoText("No jobs in this project yet. Tap New to create one.", Modifier.padding(16.dp)) }
             items(shown, key = { it.path }) { f ->
-                val current = vm.jobFile == f
+                val current = vm.openJobFile == f
                 val e = ListEntry(f.path, f.nameWithoutExtension, f.lastModified(), current, f)
                 EntryRow(e, selected == f, if (current) Icons.Default.History else Icons.Default.Description, { dismiss ->
                     DropdownMenuItem(text = { Text("Open") }, onClick = { dismiss(); if (openJob(f)) vm.home() })
@@ -184,7 +183,7 @@ fun JobPropertiesScreen(vm: AppViewModel) {
     ) {
         if (job == null) { NoJob(vm); return@ScreenFrame }
         ScrollBody {
-            PropRow("Job path") { Text("…/" + (vm.jobFile?.let { vm.store.relPath(it) } ?: ""), fontWeight = FontWeight.SemiBold) }
+            PropRow("Job path") { Text("…/" + (vm.openJobFile?.let { vm.store.relPath(it) } ?: ""), fontWeight = FontWeight.SemiBold) }
             Panel {
                 SectionTitle("Properties")
                 PropRow("Coord. sys.") { ValueBox("${job.coordinateSystem.librarySystem?.let { "$it - " } ?: ""}${job.coordinateSystem.libraryZone ?: job.coordinateSystem.name}") { vm.go("coord_library:job") } }
