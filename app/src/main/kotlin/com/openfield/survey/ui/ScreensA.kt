@@ -454,8 +454,28 @@ fun MeasureScreen(vm: AppViewModel, mode: String) {
                 }
                 if (taken) InfoText("A point named $name exists. When the measurement finishes you choose: store another, average, store as check or overwrite.", color = t.c(ColorRole.WARNING))
                 if (mode == Feature.MEASURE_CODES || code.isNotEmpty()) {
-                    val matches = vm.featureCodes.let { lib -> if (code.isBlank()) lib.codes else lib.search(code) }.take(24)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val matches = vm.featureCodes.let { lib -> if (code.isBlank()) lib.codes else lib.search(code) }.take(if (mode == Feature.MEASURE_CODES) 48 else 24)
+                    if (mode == Feature.MEASURE_CODES) {
+                        // Access-style code button grid
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 4) {
+                            matches.forEach { fc ->
+                                val on = fc.code.equals(code, true)
+                                Surface(
+                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).clickable(enabled = !measuring) { code = fc.code },
+                                    color = if (on) t.c(ColorRole.PRIMARY) else t.c(ColorRole.SURFACE),
+                                    contentColor = if (on) t.c(ColorRole.ON_HEADER) else t.c(ColorRole.ON_SURFACE),
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = androidx.compose.foundation.BorderStroke(2.dp, parseColor(fc.colorHex))
+                                ) {
+                                    Box(Modifier.padding(4.dp), contentAlignment = Alignment.Center) {
+                                        Text(fc.code, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+                                    }
+                                }
+                            }
+                            // pad the last row so buttons keep equal widths
+                            repeat((4 - matches.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
+                        }
+                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         matches.forEach { fc ->
                             FilterChip(selected = fc.code.equals(code, true), onClick = { code = fc.code }, label = { Text(fc.code) })
                         }
