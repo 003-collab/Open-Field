@@ -299,23 +299,7 @@ fun HomeScreen(vm: AppViewModel) {
     val layout = vm.config.layout
     var menuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(t.c(ColorRole.BACKGROUND))) {
-        Row(
-            Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).statusBarsPadding().padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.Menu, contentDescription = "Menu", tint = t.c(ColorRole.ON_HEADER)) }
-            Column(Modifier.weight(1f)) {
-                Text("OpenField", color = t.c(ColorRole.ON_HEADER), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(vm.job?.name ?: "No job open", color = t.c(ColorRole.ON_HEADER).copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
-            }
-            val connected = vm.connection == ConnectionState.CONNECTED || vm.connection == ConnectionState.CONNECTING
-            AppButton(
-                if (connected) label("action.disconnect") else label("action.connect"),
-                onClick = { if (connected) vm.disconnect() else vm.connect() },
-                color = if (connected) t.c(ColorRole.BAD) else t.c(ColorRole.ACCENT)
-            )
-        }
-        StatusStrip(vm)
+        AccessStatusBar(vm) { menuOpen = true }
         if (vm.loadErrors.isNotEmpty()) {
             Panel(Modifier.padding(12.dp), borderColor = t.c(ColorRole.WARNING)) {
                 Text("Some configuration files could not be loaded:", fontWeight = FontWeight.Bold)

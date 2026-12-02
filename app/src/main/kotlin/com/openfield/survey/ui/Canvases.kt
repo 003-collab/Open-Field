@@ -278,9 +278,15 @@ fun PlanView(
             }
         }
         if (toolbar) {
+            // north arrow, top right
+            Column(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.ArrowUpward, "North", Modifier.size(20.dp), tint = onSurface)
+                Text("N", fontWeight = FontWeight.Bold, color = onSurface)
+            }
+            // flush tool rail down the left edge, like the controller map
             Surface(
-                Modifier.align(Alignment.TopStart).padding(6.dp), color = surface.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(t.cornerRadiusDp.dp), border = BorderStroke(1.dp, outline), shadowElevation = 2.dp
+                Modifier.align(Alignment.TopStart), color = surface.copy(alpha = 0.95f),
+                shape = androidx.compose.ui.graphics.RectangleShape, shadowElevation = 3.dp
             ) {
                 Column {
                     MapTool(Icons.Default.ZoomIn, "Zoom in") { st.zoomBy(1.6) }

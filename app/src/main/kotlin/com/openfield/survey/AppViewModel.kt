@@ -266,6 +266,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The New job screen's draft lives here so the coordinate system picker can be opened and closed without losing it. */
     /** Project (folder) whose jobs are listed and where new jobs are created; "" is the unfiled jobs folder. */
     var project by mutableStateOf("")
+    /** Which Cogo function is open; set by the Cogo flyout in the main menu. */
+    var cogoTab by mutableIntStateOf(0)
     var newJobName by mutableStateOf("")
     var newJobDescription by mutableStateOf("")
     var newJobSystem by mutableStateOf(CoordinateSystem.utm(18))

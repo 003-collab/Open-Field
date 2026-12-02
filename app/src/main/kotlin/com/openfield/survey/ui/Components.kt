@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -495,6 +496,11 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         "job" -> items(Feature.JOBS, Feature.REVIEW_JOB, Feature.IMPORT_EXPORT)
         "measure" -> items(Feature.MEASURE_TOPO, Feature.MEASURE_CODES, Feature.CONTINUOUS_TOPO, Feature.OBSERVED_CONTROL, Feature.CALIBRATION)
         "stakeout" -> items(Feature.STAKE_POINTS, Feature.STAKE_LINES)
+        "cogo" -> listOf(
+            "cogo:1" to "Compute point", "cogo:2" to "Compute intersection", "cogo:0" to "Compute inverse", "cogo:4" to "Compute average", "cogo:5" to "Area calculations",
+            "cogo:6" to "Centre of circle", "cogo:8" to "Arc solutions", "cogo:9" to "Triangle solutions", "cogo:7" to "Subdivide a line or arc",
+            "cogo:10" to "Traverse and adjust", "cogo:11" to "Transform", "cogo:12" to "Calculator"
+        )
         "instrument" -> items(Feature.GNSS_STATUS, Feature.EQUIPMENT, Feature.REALTIME)
         "settings" -> items(Feature.SURVEY_STYLES, Feature.COORDINATE_SYSTEMS, Feature.FEATURE_CODES, Feature.APPEARANCE) + ("units" to "Units")
         else -> emptyList()
@@ -529,7 +535,8 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 row("Job data", Icons.Default.Folder, "job")
                 Text("General Survey", color = onHeader, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp))
-                row("Cogo", Icons.Default.Calculate, null, true) { onDismiss(); vm.go(Feature.COGO) }
+                row("Key in", Icons.Default.Edit, null, true) { onDismiss(); vm.cogoTab = 3; vm.go(Feature.COGO) }
+                row("Cogo", Icons.Default.Calculate, "cogo", true)
                 row("Measure", Icons.Default.GpsFixed, "measure", true)
                 row("Stakeout", Icons.Default.Flag, "stakeout", true)
                 row("Instrument", Icons.Default.Bluetooth, "instrument")
@@ -554,7 +561,10 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     if (flyItems.isEmpty()) Text("Nothing here yet", Modifier.padding(16.dp))
                     for ((id, text) in flyItems) {
                         Text(
-                            text, Modifier.fillMaxWidth().clickable { onDismiss(); vm.go(id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            text, Modifier.fillMaxWidth().clickable {
+                                onDismiss()
+                                if (id.startsWith("cogo:")) { vm.cogoTab = id.removePrefix("cogo:").toInt(); vm.go(Feature.COGO) } else vm.go(id)
+                            }.padding(horizontal = 16.dp, vertical = 14.dp),
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
@@ -563,4 +573,54 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black.copy(alpha = 0.35f)).clickable { onDismiss() })
         }
     }
+}
+
+
+/** Access-style top bar: menu button, then icon cells (coordinate system, clock, link, satellites, receiver, antenna height) and the solution text at the right. */
+@Composable
+fun AccessStatusBar(vm: AppViewModel, onMenu: () -> Unit) {
+    val t = LocalAppTheme.current
+    val snap = vm.snapshot
+    val unit = vm.unit
+    val onSurface = t.c(ColorRole.ON_SURFACE)
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(15000) } }
+    val connected = vm.connection == ConnectionState.CONNECTED
+    @Composable fun cell(icon: ImageVector?, text: String?, tint: Color = onSurface, onClick: () -> Unit) {
+        Column(
+            Modifier.widthIn(min = 56.dp).fillMaxHeight().clickable(onClick = onClick).padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) Icon(icon, null, Modifier.size(26.dp), tint = tint)
+            if (text != null) Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = onSurface, maxLines = 1)
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(t.c(ColorRole.OUTLINE)))
+    }
+    Row(Modifier.fillMaxWidth().height(52.dp).background(t.c(ColorRole.SURFACE)).statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onMenu, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Menu, "Menu", tint = onSurface) }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(t.c(ColorRole.OUTLINE)))
+        Row(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
+            cell(Icons.Default.Public, null, t.c(ColorRole.PRIMARY)) { vm.go(Feature.COORDINATE_SYSTEMS) }
+            val d = java.util.Date(now)
+            cell(null, java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(d) + "\n" + java.text.SimpleDateFormat("M/d", java.util.Locale.US).format(d)) { }
+            cell(
+                if (connected) Icons.Default.BluetoothConnected else Icons.Default.BluetoothDisabled, null,
+                t.c(when (vm.connection) { ConnectionState.CONNECTED -> ColorRole.GOOD; ConnectionState.ERROR -> ColorRole.BAD; ConnectionState.CONNECTING -> ColorRole.WARNING; else -> ColorRole.OUTLINE })
+            ) { if (connected || vm.connection == ConnectionState.CONNECTING) vm.disconnect() else vm.connect() }
+            cell(Icons.Default.Cloud, null, t.c(when (vm.ntripState) { com.openfield.core.ntrip.NtripState.CONNECTED -> ColorRole.GOOD; com.openfield.core.ntrip.NtripState.ERROR -> ColorRole.BAD; com.openfield.core.ntrip.NtripState.CONNECTING -> ColorRole.WARNING; else -> ColorRole.OUTLINE })) { vm.go(Feature.REALTIME) }
+            cell(Icons.Default.SatelliteAlt, snap?.satellitesUsed?.toString() ?: "-") { vm.go(Feature.GNSS_STATUS) }
+            cell(Icons.Default.GpsFixed, null) { vm.go(Feature.EQUIPMENT) }
+            cell(Icons.Default.Height, vm.antennaHeightText) { vm.go(Feature.MEASURE_TOPO) }
+        }
+        if (snap != null && snap.hasPosition) {
+            val sol = snap.solution
+            val h = snap.horizontalPrecision?.let { "H:" + fmtNum(unit.fromMeters(it), 2) + unit.abbr() }
+            val v = snap.verticalPrecision?.let { "V:" + fmtNum(unit.fromMeters(it), 2) + unit.abbr() }
+            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(listOfNotNull(if (sol.isRtk) "RTK" else sol.label, h, v).joinToString(" "), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = t.solutionColor(sol), maxLines = 1)
+                if (sol == com.openfield.core.gnss.SolutionType.RTK_FIXED) Icon(Icons.Default.Check, "Fixed", Modifier.padding(start = 4.dp).size(20.dp), tint = t.c(ColorRole.GOOD))
+            }
+        }
+    }
+    androidx.compose.material3.HorizontalDivider(color = t.c(ColorRole.OUTLINE))
 }

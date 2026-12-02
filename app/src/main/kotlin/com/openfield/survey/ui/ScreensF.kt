@@ -29,26 +29,7 @@ import java.util.Locale
 
 /** Full-screen map of the job: points, design lines and the receiver position. Tap a point for its details. */
 @Composable
-fun MapScreen(vm: AppViewModel) {
-    val job = vm.job
-    @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
-    ScreenFrame(
-        vm, label("tile.map"),
-        softKeys = listOf(
-            SoftKey("Esc", { vm.back() }),
-            SoftKey("Layers", { vm.go("layers") }, enabled = job != null),
-            SoftKey("Review", { vm.go(Feature.REVIEW_JOB) }, enabled = job != null),
-            SoftKey(label("tile.measure_topo"), { vm.go(Feature.MEASURE_TOPO) }, enabled = job != null, primary = true)
-        )
-    ) {
-        if (job == null) { NoJob(vm); return@ScreenFrame }
-        PlanView(
-            vm.mapPoints(), vm.featureCodes, vm.live?.ground?.let { it.e to it.n }, null, Modifier.fillMaxSize().padding(6.dp),
-            vm.mapPaths(), linework = vm.lineworkPaths(), markers = vm.designMarkers(),
-            snap = vm.snapMode, onSnapChange = { vm.snapMode = it }, onAction = { a, h -> vm.mapAction(a, h) }
-        )
-    }
-}
+fun MapScreen(vm: AppViewModel) = HomeScreen(vm)
 
 // ------------------------------------------------------------------ new job
 

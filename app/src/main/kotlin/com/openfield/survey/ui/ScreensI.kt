@@ -45,13 +45,13 @@ private val cogoTabs = listOf("Inverse", "Point by azimuth", "Intersection", "Ke
 @Composable
 fun CogoScreen(vm: AppViewModel) {
     val job = vm.job
-    var tab by remember { mutableIntStateOf(0) }
-    ScreenFrame(vm, label("tile.cogo")) {
+    val tab = vm.cogoTab
+    ScreenFrame(vm, cogoTabs.getOrElse(tab) { label("tile.cogo") }) {
         if (job == null) { NoJob(vm); return@ScreenFrame }
         @Suppress("UNUSED_VARIABLE") val rev = vm.pointsRev
         ScrollBody {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                cogoTabs.forEachIndexed { i, title -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(title) }) }
+                cogoTabs.forEachIndexed { i, title -> FilterChip(selected = tab == i, onClick = { vm.cogoTab = i }, label = { Text(title) }) }
             }
             when (tab) {
                 0 -> CogoInverse(vm)
