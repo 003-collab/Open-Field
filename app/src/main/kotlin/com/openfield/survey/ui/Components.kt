@@ -487,8 +487,9 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val t = LocalAppTheme.current
     var fly by remember { mutableStateOf<String?>(null) }
     val enabled = vm.config.layout.visibleTiles().map { it.id }.toSet()
-    fun items(vararg ids: String) = ids.filter { it in enabled || it == Feature.CALIBRATION }.map { it to label("tile.$it") }
-    val favs = vm.config.layout.homeTiles.filter { it.enabled && it.favorite }.map { it.id to label("tile.${it.id}") }
+    val labels = LocalLabels.current
+    fun items(vararg ids: String) = ids.filter { it in enabled || it == Feature.CALIBRATION }.map { it to labels.get("tile.$it") }
+    val favs = vm.config.layout.homeTiles.filter { it.enabled && it.favorite }.map { it.id to labels.get("tile.${it.id}") }
     val flyItems: List<Pair<String, String>> = when (fly) {
         "favorites" -> favs
         "job" -> items(Feature.JOBS, Feature.REVIEW_JOB, Feature.IMPORT_EXPORT)
