@@ -481,39 +481,85 @@ fun BigValue(label: String, value: String, modifier: Modifier = Modifier, color:
 }
 
 
-/** Access-style main menu: every function in grouped lists, opened from the hamburger button on any screen. */
+/** Access-style main menu: blue sidebar with project/job, grouped functions, and flyouts (Measure shows survey styles, then measurement types). */
 @Composable
 fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val t = LocalAppTheme.current
-    val tiles = vm.config.layout.visibleTiles().map { it.id }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Surface(color = t.c(ColorRole.SURFACE), shape = RoundedCornerShape(t.cornerRadiusDp.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { onDismiss(); vm.home() }.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.Map, null, tint = t.c(ColorRole.PRIMARY)); Spacer(Modifier.width(14.dp))
-                    Text("Map (home)", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+    var fly by remember { mutableStateOf<String?>(null) }
+    val enabled = vm.config.layout.visibleTiles().map { it.id }.toSet()
+    fun items(vararg ids: String) = ids.filter { it in enabled || it == Feature.CALIBRATION }.map { it to label("tile.$it") }
+    val favs = vm.config.layout.homeTiles.filter { it.enabled && it.favorite }.map { it.id to label("tile.${it.id}") }
+    val flyItems: List<Pair<String, String>> = when (fly) {
+        "favorites" -> favs
+        "job" -> items(Feature.JOBS, Feature.REVIEW_JOB, Feature.IMPORT_EXPORT)
+        "measure" -> items(Feature.MEASURE_TOPO, Feature.MEASURE_CODES, Feature.CONTINUOUS_TOPO, Feature.OBSERVED_CONTROL, Feature.CALIBRATION)
+        "stakeout" -> items(Feature.STAKE_POINTS, Feature.STAKE_LINES)
+        "instrument" -> items(Feature.GNSS_STATUS, Feature.EQUIPMENT, Feature.REALTIME)
+        "settings" -> items(Feature.SURVEY_STYLES, Feature.COORDINATE_SYSTEMS, Feature.FEATURE_CODES, Feature.APPEARANCE)
+        else -> emptyList()
+    }
+    val onHeader = t.c(ColorRole.ON_HEADER)
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(260.dp).fillMaxHeight().background(t.c(ColorRole.HEADER)).statusBarsPadding().verticalScroll(rememberScrollState())) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Job", color = onHeader.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+                    Text(vm.job?.name ?: "No job open", color = onHeader, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Survey style", color = onHeader.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+                    Text(vm.activeStyle.name, color = onHeader, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
-                for (g in Feature.Group.values()) {
-                    val ids = tiles.filter { Feature.group(it) == g && it != Feature.MAP }
-                    if (ids.isEmpty()) continue
-                    Text(
-                        label(g.labelKey).uppercase(), Modifier.fillMaxWidth().background(t.c(ColorRole.HEADER)).padding(horizontal = 16.dp, vertical = 6.dp),
-                        color = t.c(ColorRole.ON_HEADER), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold
-                    )
-                    for (id in ids) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onDismiss(); vm.go(id) }.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(featureIcon(id), null, tint = t.c(ColorRole.PRIMARY)); Spacer(Modifier.width(14.dp))
-                            Text(label("tile.$id"), style = MaterialTheme.typography.bodyLarge)
+                @Composable fun row(text: String, icon: ImageVector, key: String?, indent: Boolean = false, action: (() -> Unit)? = null) {
+                    val sel = key != null && fly == key
+                    Row(
+                        Modifier.fillMaxWidth().background(if (sel) t.c(ColorRole.SURFACE) else if (indent) Color.Black.copy(alpha = 0.15f) else Color.Transparent)
+                            .clickable { if (action != null) action() else fly = key }
+                            .padding(start = if (indent) 32.dp else 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(icon, null, tint = if (sel) t.c(ColorRole.PRIMARY) else onHeader); Spacer(Modifier.width(14.dp))
+                        Text(text, color = if (sel) t.c(ColorRole.ON_SURFACE) else onHeader, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                row("Map", Icons.Default.Map, null) { onDismiss(); vm.home() }
+                row("Favorites", Icons.Default.Star, "favorites")
+                row("Job data", Icons.Default.Folder, "job")
+                Text("General Survey", color = onHeader, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp))
+                row("Cogo", Icons.Default.Calculate, null, true) { onDismiss(); vm.go(Feature.COGO) }
+                row("Measure", Icons.Default.GpsFixed, "measure", true)
+                row("Stakeout", Icons.Default.Flag, "stakeout", true)
+                row("Instrument", Icons.Default.Bluetooth, "instrument")
+                row("Settings", Icons.Default.Settings, "settings")
+                row("Close", Icons.Default.Close, null) { onDismiss() }
+            }
+            if (fly != null) {
+                if (fly == "measure") {
+                    Column(Modifier.width(190.dp).fillMaxHeight().background(t.c(ColorRole.BACKGROUND)).statusBarsPadding().verticalScroll(rememberScrollState())) {
+                        Text("Survey style", Modifier.padding(16.dp), color = t.c(ColorRole.PRIMARY), style = MaterialTheme.typography.titleSmall)
+                        for (st in vm.styles) {
+                            val on = st.id == vm.activeStyle.id
+                            Text(
+                                st.name, Modifier.fillMaxWidth().background(if (on) t.c(ColorRole.PRIMARY).copy(alpha = 0.18f) else Color.Transparent)
+                                    .clickable { vm.setActiveStyle(st.id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                                style = MaterialTheme.typography.bodyLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal
+                            )
                         }
                     }
                 }
+                Column(Modifier.width(220.dp).fillMaxHeight().background(t.c(ColorRole.SURFACE)).statusBarsPadding().verticalScroll(rememberScrollState())) {
+                    if (flyItems.isEmpty()) Text("Nothing here yet", Modifier.padding(16.dp))
+                    for ((id, text) in flyItems) {
+                        Text(
+                            text, Modifier.fillMaxWidth().clickable { onDismiss(); vm.go(id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
             }
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black.copy(alpha = 0.35f)).clickable { onDismiss() })
         }
     }
 }
