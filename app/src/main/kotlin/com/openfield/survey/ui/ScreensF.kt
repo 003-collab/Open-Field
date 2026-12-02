@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -17,6 +19,8 @@ import com.openfield.core.config.ColorRole
 import com.openfield.core.config.Feature
 import com.openfield.core.geo.*
 import com.openfield.core.survey.DuplicateAction
+import com.openfield.core.survey.Angles
+import com.openfield.core.survey.AngleFormat
 import com.openfield.survey.AppViewModel
 import com.openfield.survey.abbr
 import com.openfield.survey.parseNum
@@ -150,6 +154,7 @@ fun CoordSystemPicker(
     var geoidRev by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var source by remember { mutableStateOf("lib") }
 
     val installedCustom = remember(geoidRev) { vm.store.listGeoids() }
     val geoidNames = remember(geoidRev) {
@@ -176,6 +181,7 @@ fun CoordSystemPicker(
 
     fun build(): CoordinateSystem? {
         error = null
+        if (source == "none") return CoordinateSystem("No projection / no datum", unit = unit)
         val geoid = geoidModel() ?: return null
         var cs = CoordSysLibrary.build(system, zone, unit, geoid)
         if (mode == CoordMode.GROUND) {
@@ -220,7 +226,25 @@ fun CoordSystemPicker(
         softKeys = listOf(SoftKey("Esc", onCancel), SoftKey(acceptLabel, { build()?.let(onAccept) }, enabled = !busy, primary = true))
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TwoColumn(
+            Panel {
+                SectionTitle("Select coordinate system")
+                for ((key, text, enabled) in listOf(
+                    Triple("scale", "Scale factor only", false), Triple("lib", "Select from library", true), Triple("key", "Key in parameters", true),
+                    Triple("none", "No projection / no datum", true), Triple("rtcm", "Broadcast RTCM", false)
+                )) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = enabled) { if (key == "key") vm.go("coord_edit:new") else source = key },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = source == key, onClick = null, enabled = enabled)
+                        Text(text + if (!enabled) "  (not available yet)" else "", Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+                            style = MaterialTheme.typography.bodyLarge, color = if (enabled) t.c(ColorRole.ON_SURFACE) else t.c(ColorRole.ON_SURFACE).copy(alpha = 0.45f))
+                    }
+                }
+                if (source == "key") InfoText("Key in parameters opens the custom coordinate system editor (JSON). Save the system there, then select it from the library.")
+            }
+            if (source == "none") InfoText("Coordinates are shown as latitude and longitude (degrees) with ellipsoidal heights. Use this when no projection is wanted.")
+            if (source == "lib") TwoColumn(
                 left = {
                     Dropdown("System", systems, system, { it.name }, { s -> system = s; zone = s.zones.first(); unit = zone.defaultUnit })
                     FormValue("Local datum", system.datumLabel + if (system.datum.fromWgs84.isIdentity) " (no shift from WGS 84)" else "")
@@ -252,7 +276,40 @@ fun CoordSystemPicker(
                     Dropdown("Distance units", LinearUnit.entries.toList(), unit, { it.label }, { unit = it })
                 }
             )
-            if (mode == CoordMode.GROUND || (useGeoid && geoidChoice != CONSTANT_GEOID)) {
+            if (source == "lib") {
+                val pr = zone.projection
+                val ab = unit.abbr()
+                fun len(m: Double) = String.format(Locale.ROOT, "%.3f", unit.fromMeters(m)) + ab
+                fun ang(d: Double) = Angles.format(d, AngleFormat.DMS, 5)
+                Panel {
+                    SectionTitle("Projection")
+                    TwoColumn(
+                        left = {
+                            FormValue("Type", if (pr is LambertConic2SP) "Lambert Conformal Conic 2 Parallel" else "Transverse Mercator")
+                            FormValue("False easting", len(when (pr) { is LambertConic2SP -> pr.falseEasting; is TransverseMercator -> pr.falseEasting; else -> 0.0 }))
+                            FormValue("Origin long", ang(when (pr) { is LambertConic2SP -> pr.lon0Deg; is TransverseMercator -> pr.lon0Deg; else -> 0.0 }))
+                            if (pr is LambertConic2SP) FormValue("Parallel 2", ang(pr.lat2Deg))
+                            if (pr is TransverseMercator) FormValue("Scale factor", String.format(Locale.ROOT, "%.7f", pr.k0))
+                            FormValue("Use shift grid", "No")
+                        },
+                        right = {
+                            FormValue("False northing", len(when (pr) { is LambertConic2SP -> pr.falseNorthing; is TransverseMercator -> pr.falseNorthing; else -> 0.0 }))
+                            FormValue("Origin lat", ang(when (pr) { is LambertConic2SP -> pr.lat0Deg; is TransverseMercator -> pr.lat0Deg; else -> 0.0 }))
+                            if (pr is LambertConic2SP) FormValue("Parallel 1", ang(pr.lat1Deg))
+                            FormValue("Coordinates", mode.label)
+                            if (mode == CoordMode.GROUND) FormValue("Project height", String.format(Locale.ROOT, "%.3f", parseNum(heightText) ?: 0.0) + ab)
+                        }
+                    )
+                }
+                Panel {
+                    SectionTitle("Vertical adjustment")
+                    TwoColumn(
+                        left = { FormValue("Type", if (useGeoid) (if (geoidChoice == CONSTANT_GEOID) "Constant separation" else "Geoid model") else "None") },
+                        right = { if (useGeoid) FormValue("Geoid model", geoidChoice) }
+                    )
+                }
+            }
+            if (source == "lib" && (mode == CoordMode.GROUND || (useGeoid && geoidChoice != CONSTANT_GEOID))) {
                 Panel {
                     SectionTitle("Project location")
                     InfoText("Used to choose the part of the geoid grid to keep and to compute the ground scale factor.")
