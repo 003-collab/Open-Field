@@ -2,6 +2,8 @@
 
 package com.openfield.survey.ui
 
+import com.openfield.core.survey.Angles
+import kotlin.math.abs
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -245,6 +247,7 @@ fun RealtimeScreen(vm: AppViewModel) {
                 val running = state == NtripState.CONNECTED || state == NtripState.CONNECTING || state == NtripState.ERROR
                 SoftKeys(listOf(SoftKey("Esc", { vm.back() }), SoftKey(if (running) "Stop" else "Start", { if (running) vm.stopNtrip() else vm.startNtrip() }, enabled = running || vm.activeNtrip != null, primary = true)))
             }
+            BaseStationPanel(vm)
             SectionTitle("Connections   (survey style: ${vm.activeStyle.name})")
             if (vm.ntripProfiles.isEmpty()) InfoText("No connections yet. Add your NTRIP caster, mountpoint and login.")
             vm.ntripProfiles.toList().forEach { p ->
@@ -565,5 +568,38 @@ fun FeatureCodesScreen(vm: AppViewModel) {
                 }
             }
         )
+    }
+}
+
+
+/** Reference position of the base, keyed in per job. Used for vectors when the corrections arrive by radio and the app never sees the RTCM stream. */
+@Composable
+private fun BaseStationPanel(vm: AppViewModel) {
+    val job = vm.job
+    Panel {
+        SectionTitle("Base station (for vectors)")
+        if (job == null) { InfoText("Open a job to set its base station."); return@Panel }
+        val cur = vm.baseStation
+        InfoText(
+            if (cur == null) "No base position known. Vectors need one: it comes from the RTCM stream (NTRIP) or from the position keyed in here."
+            else "Using ${cur.id} (${if (vm.baseFromRtcm) "RTCM stream" else cur.source}). X ${fmtNum(cur.x, 3)}  Y ${fmtNum(cur.y, 3)}  Z ${fmtNum(cur.z, 3)}"
+        )
+        var id by remember(job.name) { mutableStateOf(job.baseId) }
+        var lat by remember(job.name) { mutableStateOf(job.baseLat?.let { fmtNum(it, 9) } ?: "") }
+        var lon by remember(job.name) { mutableStateOf(job.baseLon?.let { fmtNum(it, 9) } ?: "") }
+        var h by remember(job.name) { mutableStateOf(job.baseHeight?.let { fmtNum(it, 4) } ?: "") }
+        InfoText("Enter exactly the coordinates the base transmits (WGS 84 latitude, longitude, ellipsoidal height in metres, as in RTCM 1005/1006). A different value shifts every vector by the difference.")
+        TextInput("Base ID", id, { id = it })
+        TextInput("Latitude (decimal degrees or d°m's\")", lat, { lat = it })
+        TextInput("Longitude (negative west)", lon, { lon = it })
+        NumField("Ellipsoidal height of the base antenna reference point", h, { h = it }, suffix = "m")
+        ActionBar {
+            AppButton("Clear", { vm.clearJobBase(); lat = ""; lon = ""; h = "" }, primary = false, enabled = job.baseLat != null)
+            AppButton("Save base", {
+                val la = Angles.parse(lat); val lo = Angles.parse(lon); val hh = parseNum(h)
+                if (la == null || lo == null || hh == null || abs(la) > 90 || abs(lo) > 180) vm.message = "Enter a valid latitude, longitude and height"
+                else { vm.setJobBase(id.trim(), la, lo, hh); vm.message = "Base position saved" }
+            })
+        }
     }
 }

@@ -57,7 +57,7 @@ data class DeviceProfile(
     val address: String = "",
     val port: Int = 0,
     val baudRate: Int = 115200,
-    /** "nmea0183" (built in) or "script" (JavaScript driver, see [scriptFile]). */
+    /** "nmea0183" (built in), "unicore" (Unicore binary BESTPOS/BESTVEL/PSRDOP) or "script" (JavaScript driver, see [scriptFile]). */
     val protocol: String = "nmea0183",
     val scriptFile: String = "",
     /** Sent to the receiver on connect. NMEA commands starting with '$' get a checksum added automatically. */
@@ -75,6 +75,7 @@ data class DeviceProfile(
             val rt = scriptRuntimeFactory?.invoke() ?: throw IllegalStateException("This build has no script engine; use protocol 'nmea0183' or enable scripting")
             ScriptReceiverDriver(id, rt, scriptLoader(scriptFile), requireChecksum, qualityMap)
         }
+        "unicore" -> com.openfield.core.gnss.UnicoreDriver(id, initCommands)
         else -> NmeaDriver(id, initCommands, qualityMap, requireChecksum)
     }
 
@@ -84,7 +85,7 @@ data class DeviceProfile(
         if (name.isBlank()) problems.add("name is required")
         if (connection == ConnectionType.TCP && (address.isBlank() || port !in 1..65535)) problems.add("TCP profiles need an address and a port between 1 and 65535")
         if (protocol == "script" && scriptFile.isBlank()) problems.add("script protocol needs a scriptFile")
-        if (protocol != "script" && protocol != "nmea0183") problems.add("unknown protocol '$protocol'")
+        if (protocol != "script" && protocol != "nmea0183" && protocol != "unicore") problems.add("unknown protocol '$protocol'")
         return problems
     }
 
@@ -127,6 +128,9 @@ data class DeviceProfile(
             DeviceProfile("ublox-nmea-gst", "u-blox NMEA (enable GST)", "u-blox",
                 initCommands = listOf("\$PUBX,40,GST,0,1,0,0,0,0"),
                 notes = "Example init command asking a u-blox receiver to output GST on the UART port so precision is available. Check your receiver's interface description for the correct port columns."),
+            DeviceProfile("gintec-g20-unicore", "Gintec G20 / Unicore (binary, Bluetooth)", "Gintec", protocol = "unicore", acceptsRtcm = false,
+                notes = "Reads the Unicore binary BESTPOS, BESTVEL and PSRDOP logs. Enable those logs on the Bluetooth port in UPrecise first (BESTPOSB, BESTVELB, PSRDOPB). " +
+                    "Radio-linked rovers get RTCM from the base directly, so key in the base position under Real-time connection to record vectors."),
             DeviceProfile("simulator", "Simulator (demo)", "OpenField", ConnectionType.SIMULATOR,
                 notes = "Generates NMEA with realistic noise. Use it to learn the app or test a survey style without a receiver.")
         )

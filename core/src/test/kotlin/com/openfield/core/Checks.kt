@@ -989,6 +989,48 @@ fun main() {
         for (bad in listOf("1 / 0", "2 +", "foo(1)", "(1", "sqrt(-1)", "1 2", "")) ok(runCatching { Calculator.eval(bad) }.isFailure, "should reject '$bad'")
     }
 
+    check("unicore binary: framing, CRC, resync and BESTPOS/PSRDOP/BESTVEL decoding") {
+        fun le(n: Int) = java.nio.ByteBuffer.allocate(n).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val pos = le(72).apply {
+            putInt(0); putInt(50); putDouble(38.03211236); putDouble(-84.90231599); putDouble(259.651); putFloat(-34.418f); putInt(0)
+            putFloat(0.012f); putFloat(0.010f); putFloat(0.025f); put("0007".toByteArray()); putFloat(1.5f); putFloat(0f)
+            put(22); put(19); put(15); put(10); put(0); put(0); put(0); put(0)
+        }.array()
+        eq(pos.size, 72)
+        val dop = le(24 + 4 + 4 * 14).apply { putFloat(1.9f); putFloat(1.55f); putFloat(0.81f); putFloat(1.36f); putFloat(1.1f); putFloat(5f) }.array()
+        val vel = le(44).apply { putInt(0); putInt(8); putFloat(0f); putFloat(0f); putDouble(0.25); putDouble(91.0); putDouble(0.0); putFloat(0f) }.array()
+        val snaps = ArrayList<GnssSnapshot>()
+        val sink = object : DriverSink { override fun snapshot(s: GnssSnapshot) { snaps.add(s) }; override fun rawLine(line: String) {} }
+        val d = UnicoreDriver(clock = { 1L })
+        val stream = "\$GNGGA,junk*00\r\n".toByteArray() + UnicoreFrameParser.frame(174, 2447, 352978200L, dop) +
+            UnicoreFrameParser.frame(99, 2447, 352978200L, vel) + byteArrayOf(0x01, 0xAA.toByte(), 0x44) +
+            UnicoreFrameParser.frame(42, 2447, 352978200L, pos)
+        // feed in awkward 7-byte pieces: frames must survive being split
+        var i = 0
+        while (i < stream.size) { val n = minOf(7, stream.size - i); d.onData(stream.copyOfRange(i, i + n), n, sink); i += n }
+        eq(snaps.size, 1); val s = snaps[0]
+        eq(s.solution, SolutionType.RTK_FIXED); near(s.latDeg, 38.03211236, 1e-9); near(s.lonDeg, -84.90231599, 1e-9)
+        near(s.altMsl, 259.651, 1e-9); near(s.geoidSep, -34.418, 1e-4); near(s.ellipsoidalHeight, 225.233, 1e-3)
+        eq(s.satellitesUsed, 19); near(s.sigmaLat!!, 0.012, 1e-6); near(s.sigmaAlt!!, 0.025, 1e-6)
+        near(s.pdop!!, 1.55, 1e-5); near(s.hdop!!, 0.81, 1e-5); near(s.speedMps!!, 0.25, 1e-9); near(s.courseDeg!!, 91.0, 1e-9)
+        eq(s.referenceStation, "0007"); near(s.diffAgeSeconds!!, 1.5, 1e-6)
+        near(s.utcSeconds!!, (352978.2 - 18) % 86400, 1e-6)
+        // a corrupted frame is dropped, the next good one still decodes
+        val bad = UnicoreFrameParser.frame(42, 2447, 1000L, pos).also { it[40] = (it[40] + 1).toByte() }
+        d.onData(bad + UnicoreFrameParser.frame(42, 2447, 2000L, pos), bad.size + UnicoreFrameParser.frame(42, 2447, 2000L, pos).size, sink)
+        eq(snaps.size, 2, "bad CRC skipped"); ok(d.crcFailures >= 1)
+        eq(unicorePosType(16), SolutionType.AUTONOMOUS); eq(unicorePosType(34), SolutionType.RTK_FLOAT); eq(unicorePosType(50), SolutionType.RTK_FIXED)
+    }
+    check("manual base position per job gives a derived vector")  {
+        val g = Ellipsoid.WGS84
+        val base = Job("j", CoordinateSystem("none")).also { it.setBase("B1", 38.0, -84.9, 220.0) }
+        val b = base.baseStation()!!
+        val e = g.toEcef(Math.toRadians(38.0), Math.toRadians(-84.9), 220.0)
+        near(b.x, e[0], 1e-6); near(b.y, e[1], 1e-6); near(b.z, e[2], 1e-6); eq(b.id, "B1")
+        val j2 = JobJson.fromJson(JobJson.toJson(base)); eq(j2.baseStation()?.id, "B1"); near(j2.baseStation()!!.x, e[0], 1e-6)
+        ok(Job("k", CoordinateSystem("none")).baseStation() == null)
+    }
+
     println()
     println("$passed passed, ${failures.size} failed")
     if (failures.isNotEmpty()) { failures.forEach { println("  - $it") }; System.exit(1) }

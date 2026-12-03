@@ -18,6 +18,7 @@ object JobJson {
         "name" to job.name, "description" to job.description, "operator" to job.operator,
         "created" to job.createdMillis, "modified" to job.modifiedMillis,
         "styleId" to job.styleId, "nextPointName" to job.nextPointName,
+        "base" to (job.baseLat?.let { mapOf("id" to job.baseId, "lat" to it, "lon" to job.baseLon, "height" to job.baseHeight) }),
         "coordinateSystem" to job.coordinateSystem.toMap(),
         // "points" holds one position per name, as in older files, so earlier versions can still open a job.
         "points" to job.points.map { pointMap(it) },
@@ -80,6 +81,10 @@ object JobJson {
         val job = Job(m["name"].asStr("Untitled"), CoordinateSystem.fromMap(m["coordinateSystem"].asObj(), geoidResolver),
             m["description"].asStr(), m["created"].asLong(System.currentTimeMillis()), m["operator"].asStr())
         job.styleId = m["styleId"].asStr()
+        (m["base"] as? Map<*, *>)?.let { b ->
+            val la = b["lat"] as? Number; val lo = b["lon"] as? Number; val h = b["height"] as? Number
+            if (la != null && lo != null && h != null) job.setBase((b["id"] as? String) ?: "", la.toDouble(), lo.toDouble(), h.toDouble())
+        }
         val saved = if (m.containsKey("observations")) m["observations"].asList() else m["points"].asList()
         for (pm in saved) {
             val o = pm.asObj()

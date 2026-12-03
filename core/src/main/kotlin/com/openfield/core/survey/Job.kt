@@ -77,6 +77,16 @@ class Job(
     val createdMillis: Long = System.currentTimeMillis(),
     var operator: String = ""
 ) {
+    /** Reference position of the base station for this job (for example a radio-linked base), used when no RTCM stream is visible to the app. */
+    var baseId: String = ""; var baseLat: Double? = null; var baseLon: Double? = null; var baseHeight: Double? = null
+    fun setBase(id: String, latDeg: Double, lonDeg: Double, ellipsoidalHeight: Double) { baseId = id; baseLat = latDeg; baseLon = lonDeg; baseHeight = ellipsoidalHeight }
+    fun clearBase() { baseId = ""; baseLat = null; baseLon = null; baseHeight = null }
+    fun baseStation(): com.openfield.core.gnss.BasePosition? {
+        val la = baseLat ?: return null; val lo = baseLon ?: return null; val h = baseHeight ?: return null
+        val e = com.openfield.core.geo.Ellipsoid.WGS84.toEcef(Math.toRadians(la), Math.toRadians(lo), h)
+        return com.openfield.core.gnss.BasePosition(baseId.ifEmpty { "BASE" }, e[0], e[1], e[2], 0L, "keyed in")
+    }
+
     /** Every stored record per point name, oldest first: normal, check, averaged and overwritten (deleted) observations. */
     private val records = LinkedHashMap<String, MutableList<SurveyPoint>>()
     /** The record that gives each name its position: the latest normal observation that has not been overwritten. */

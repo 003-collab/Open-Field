@@ -679,7 +679,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             dev.createDriver({ RhinoRuntime() }, { store.readDriver(it) })
         } catch (e: Exception) { message = e.message ?: "Could not start the receiver driver"; simulator = null; return }
         rtcmBase.reset()
-        val s = ReceiverSession(transport, driver, rxListener, autoReconnect = dev.connection != ConnectionType.SIMULATOR, baseProvider = { rtcmBase.base })
+        val s = ReceiverSession(transport, driver, rxListener, autoReconnect = dev.connection != ConnectionType.SIMULATOR, baseProvider = { rtcmBase.base ?: job?.baseStation() })
         session = s
         s.start()
     }
@@ -702,7 +702,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- real-time corrections ----------------
     /** Reference-station position decoded from RTCM 1005/1006 in the correction stream; used to form RTK vectors. */
     private val rtcmBase = RtcmBaseTracker()
-    val baseStation: BasePosition? get() = rtcmBase.base
+    val baseStation: BasePosition? get() = rtcmBase.base ?: job?.baseStation()
+    val baseFromRtcm: Boolean get() = rtcmBase.base != null
+    fun setJobBase(id: String, latDeg: Double, lonDeg: Double, height: Double) { job?.setBase(id, latDeg, lonDeg, height); pointsRev++; persistJob() }
+    fun clearJobBase() { job?.clearBase(); pointsRev++; persistJob() }
 
     fun startNtrip() {
         val p = activeNtrip ?: run { message = "Choose a real-time connection first (Real-time connection screen)"; return }
