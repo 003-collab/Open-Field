@@ -44,7 +44,8 @@ class BluetoothTransport(private val context: Context, private val deviceHint: S
                 else "No paired device matches '$hint'. Paired devices: $paired"
             )
         }
-        adapter.cancelDiscovery()   // discovery slows or breaks RFCOMM connects
+        // discovery slows or breaks RFCOMM connects; Android 12+ requires BLUETOOTH_SCAN for this call, and a refusal must not stop the connect
+        try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
         val s = dev.createRfcommSocketToServiceRecord(SPP_UUID)
         try {
             s.connect()
