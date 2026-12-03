@@ -144,6 +144,16 @@ fun EquipmentScreen(vm: AppViewModel) {
                     ConnectionState.DISCONNECTED -> "Not connected"
                 }
                 Text(stateText, color = t.c(if (vm.connection == ConnectionState.CONNECTED) ColorRole.GOOD else if (vm.connection == ConnectionState.ERROR) ColorRole.BAD else ColorRole.ON_SURFACE))
+                if (vm.connection == ConnectionState.CONNECTED) {
+                    val tail = vm.rxTail
+                    Text("Received: ${vm.rxBytes} bytes", fontWeight = FontWeight.SemiBold)
+                    vm.driverNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (vm.rxBytes == 0L) InfoText("Nothing has arrived over this link yet. The receiver's Bluetooth port may need data routed to it (check the receiver's data stream settings), or the profile's logs may not be enabled on that port.")
+                    else {
+                        Text("Latest text: " + String(CharArray(tail.size) { i -> val c = tail[i].toInt() and 0xFF; if (c in 32..126) c.toChar() else '.' }), style = MaterialTheme.typography.bodySmall)
+                        Text("Latest hex: " + tail.takeLast(24).joinToString(" ") { String.format("%02X", it.toInt() and 0xFF) }, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 val connected = vm.connection == ConnectionState.CONNECTED || vm.connection == ConnectionState.CONNECTING || vm.connection == ConnectionState.ERROR
                 SoftKeys(listOf(SoftKey("Esc", { vm.back() }), SoftKey(if (connected) label("action.disconnect") else label("action.connect"), { if (connected) vm.disconnect() else vm.connect() }, primary = true)))
             }

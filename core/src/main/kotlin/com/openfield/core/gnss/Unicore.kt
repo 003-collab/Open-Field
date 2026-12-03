@@ -106,6 +106,11 @@ class UnicoreDriver(
     private val clock: () -> Long = System::currentTimeMillis
 ) : ReceiverDriver {
     private var sink: DriverSink? = null
+    private var lastBinaryPos = 0L
+    private var lastNote = 0L
+    // The port may also carry NMEA (some firmwares mirror it); decode that too, but only use it while no binary BESTPOS is arriving.
+    private val nmea = NmeaDriver(id + "-nmea")
+    private var wrapped: DriverSink? = null
     private var hdop: Double? = null; private var pdop: Double? = null; private var vdop: Double? = null
     private var speed: Double? = null; private var course: Double? = null
     private val parser = UnicoreFrameParser { mid, week, ms, body -> handle(mid, week, ms, body) }
@@ -113,12 +118,21 @@ class UnicoreDriver(
     val crcFailures get() = parser.crcFailures
 
     override fun onOpen(io: DriverIO) {
+        nmea.onOpen(io)
         for (c in initCommands) io.write((c.trimEnd() + "\r\n").toByteArray(Charsets.US_ASCII))
     }
 
     override fun onData(buf: ByteArray, len: Int, sink: DriverSink) {
         this.sink = sink
+        if (wrapped == null) wrapped = object : DriverSink {
+            override fun snapshot(s: GnssSnapshot) { if (clock() - lastBinaryPos > 2500) sink.snapshot(s) }
+            override fun rawLine(line: String) = sink.rawLine(line)
+            override fun baseline(v: BaselineVector) = sink.baseline(v)
+        }
         parser.feed(buf, len)
+        nmea.onData(buf, len, wrapped!!)
+        val now = clock()
+        if (now - lastNote > 3000) { lastNote = now; sink.rawLine("# unicore: ${parser.framesOk} binary frames ok, ${parser.crcFailures} failed the checksum") }
     }
 
     private fun handle(mid: Int, week: Int, ms: Long, body: ByteArray) {
@@ -141,6 +155,7 @@ class UnicoreDriver(
                 val stn = String(body, 52, 4, Charsets.US_ASCII).trim { it == '\u0000' || it == ' ' }
                 val diffAge = b.getFloat(56).toDouble()
                 val used = body[65].toInt() and 0xFF
+                lastBinaryPos = clock()
                 val sol = if (solStat == 0) unicorePosType(type) else SolutionType.NONE
                 val sec = (((ms / 1000.0) - leapSeconds) % 86400.0 + 86400.0) % 86400.0
                 s.snapshot(

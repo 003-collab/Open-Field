@@ -44,6 +44,8 @@ interface ReceiverListener {
     fun onSnapshot(snapshot: GnssSnapshot) {}
     /** Every decoded text line, for the NMEA console / logging. */
     fun onRawLine(line: String) {}
+    /** Bytes received from the receiver so far and the most recent bytes, about twice a second, for diagnosing what a port really sends. */
+    fun onRxStats(totalBytes: Long, tail: ByteArray) {}
 }
 
 // ---------------- Driver API: this is the extension point for custom equipment ----------------
@@ -198,6 +200,8 @@ class ReceiverSession(
 
     private fun loop() {
         val buf = ByteArray(4096)
+        var total = 0L; var lastStatsAt = 0L
+        val tailBuf = ByteArray(64)
         while (running.get()) {
             try {
                 setState(ConnectionState.CONNECTING, transport.description)
@@ -209,7 +213,15 @@ class ReceiverSession(
                 while (running.get()) {
                     val n = input.read(buf)
                     if (n < 0) throw IOException("Receiver closed the connection")
-                    if (n > 0) driver.onData(buf, n, sink)
+                    if (n > 0) {
+                        total += n
+                        val keep = minOf(n, tailBuf.size)
+                        System.arraycopy(tailBuf, keep, tailBuf, 0, tailBuf.size - keep)
+                        System.arraycopy(buf, n - keep, tailBuf, tailBuf.size - keep, keep)
+                        driver.onData(buf, n, sink)
+                        val now = clock()
+                        if (now - lastStatsAt >= 500) { lastStatsAt = now; listener.onRxStats(total, tailBuf.copyOfRange(tailBuf.size - minOf(total, tailBuf.size.toLong()).toInt(), tailBuf.size)) }
+                    }
                 }
             } catch (e: Exception) {
                 if (!running.get()) break

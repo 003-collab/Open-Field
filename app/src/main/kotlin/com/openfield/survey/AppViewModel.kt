@@ -98,6 +98,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var ntrip: NtripClient? = null
     @Volatile private var lastSnap: GnssSnapshot? = null
     var simulator: NmeaSimulator? = null
+    /** What the receiver link is really delivering: byte count, the latest bytes, and the driver's own status line. */
+    var rxBytes by mutableLongStateOf(0L)
+    var rxTail by mutableStateOf(ByteArray(0))
+    var driverNote by mutableStateOf<String?>(null)
         private set
 
     val activeStyle: SurveyStyle
@@ -636,7 +640,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val rxListener = object : ReceiverListener {
         override fun onState(state: ConnectionState, message: String?) { main.post { connection = state; connectionMessage = message } }
         override fun onSnapshot(snapshot: GnssSnapshot) { lastSnap = snapshot; main.post { handleSnapshot(snapshot) } }
+        override fun onRxStats(totalBytes: Long, tail: ByteArray) { main.post { rxBytes = totalBytes; rxTail = tail } }
         override fun onRawLine(line: String) {
+            if (line.startsWith("# unicore")) main.post { driverNote = line.removePrefix("# ") }
             if (consoleOn) main.post { console.add(line); while (console.size > 150) console.removeAt(0) }
         }
     }
