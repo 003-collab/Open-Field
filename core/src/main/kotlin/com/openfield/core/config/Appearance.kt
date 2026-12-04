@@ -229,7 +229,12 @@ data class UserConfig(
     val keepScreenOn: Boolean = true,
     val operatorName: String = "",
     val activeStyleId: String = "rtk-fixed",
-    val lastJobFile: String = ""
+    val lastJobFile: String = "",
+    /** Connections screen: receiver profile and paired Bluetooth device name for each role. A blank rover profile follows the survey style. */
+    val roverDeviceId: String = "",
+    val roverBtName: String = "",
+    val baseDeviceId: String = "gintec-g20-unicore",
+    val baseBtName: String = ""
 ) {
     val themes get() = ThemeSpec.builtin + customThemes
     val theme: ThemeSpec get() = themes.firstOrNull { it.id == themeId } ?: ThemeSpec.classic
@@ -239,7 +244,8 @@ data class UserConfig(
         "themeId" to themeId, "customThemes" to customThemes.map { it.toMap() }, "layout" to layout.toMap(),
         "labelOverrides" to labelOverrides, "coordinateOrder" to coordinateOrder.name, "angleFormat" to angleFormat,
         "distanceDecimals" to distanceDecimals, "keepScreenOn" to keepScreenOn, "operatorName" to operatorName,
-        "activeStyleId" to activeStyleId, "lastJobFile" to lastJobFile
+        "activeStyleId" to activeStyleId, "lastJobFile" to lastJobFile,
+        "roverDeviceId" to roverDeviceId, "roverBtName" to roverBtName, "baseDeviceId" to baseDeviceId, "baseBtName" to baseBtName
     ))
 
     companion object {
@@ -252,7 +258,8 @@ data class UserConfig(
                 m["labelOverrides"].asObj().mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap(),
                 runCatching { CoordinateOrder.valueOf(m["coordinateOrder"].asStr()) }.getOrDefault(d.coordinateOrder),
                 m["angleFormat"].asStr(d.angleFormat), m["distanceDecimals"].asInt(d.distanceDecimals), m["keepScreenOn"].asBool(true),
-                m["operatorName"].asStr(), m["activeStyleId"].asStr(d.activeStyleId), m["lastJobFile"].asStr()
+                m["operatorName"].asStr(), m["activeStyleId"].asStr(d.activeStyleId), m["lastJobFile"].asStr(),
+                m["roverDeviceId"].asStr(), m["roverBtName"].asStr(), m["baseDeviceId"].asStr(d.baseDeviceId), m["baseBtName"].asStr()
             )
         }
     }

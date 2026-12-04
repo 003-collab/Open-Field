@@ -49,6 +49,9 @@ import com.openfield.survey.ui.ProjectsScreen
 import com.openfield.survey.ui.ProjectJobsScreen
 import com.openfield.survey.ui.JobPropertiesScreen
 import com.openfield.survey.ui.UnitsScreen
+import com.openfield.survey.ui.ConnectionsScreen
+import com.openfield.survey.ui.BaseSetupScreen
+import com.openfield.survey.ui.ReceiverConsoleScreen
 import com.openfield.survey.ui.MeasureScreen
 import com.openfield.survey.ui.OpenFieldTheme
 import com.openfield.survey.ui.RealtimeScreen
@@ -121,7 +124,10 @@ fun Router(vm: AppViewModel) {
             r == Feature.REVIEW_JOB -> ReviewScreen(vm)
             r == Feature.IMPORT_EXPORT -> ImportExportScreen(vm)
             r == Feature.GNSS_STATUS -> GnssStatusScreen(vm)
-            r == Feature.EQUIPMENT -> EquipmentScreen(vm)
+            r == Feature.EQUIPMENT -> ConnectionsScreen(vm)
+            r == "profiles" -> EquipmentScreen(vm)
+            r == "base_setup" -> BaseSetupScreen(vm)
+            r == "rx_console" -> ReceiverConsoleScreen(vm)
             r == Feature.REALTIME -> RealtimeScreen(vm)
             r == Feature.SURVEY_STYLES -> StylesScreen(vm)
             r == Feature.COORDINATE_SYSTEMS -> CoordinateSystemsScreen(vm)

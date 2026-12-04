@@ -106,8 +106,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val activeStyle: SurveyStyle
         get() = styles.firstOrNull { it.id == config.activeStyleId } ?: styles.firstOrNull() ?: SurveyStyle.builtin[0]
+    /** The rover's receiver profile: chosen on the Connections screen, otherwise the one in the survey style. */
     val activeDevice: DeviceProfile
-        get() = devices.firstOrNull { it.id == activeStyle.deviceProfileId } ?: devices.firstOrNull() ?: DeviceProfile.builtin[0]
+        get() {
+            val id = config.roverDeviceId.ifBlank { activeStyle.deviceProfileId }
+            val d = devices.firstOrNull { it.id == id } ?: devices.firstOrNull() ?: DeviceProfile.builtin[0]
+            return if (config.roverBtName.isNotBlank() && d.connection == ConnectionType.BLUETOOTH_SPP) d.copy(address = config.roverBtName) else d
+        }
+    val baseDevice: DeviceProfile
+        get() {
+            val d = devices.firstOrNull { it.id == config.baseDeviceId } ?: devices.firstOrNull { it.protocol == "unicore" } ?: devices.firstOrNull() ?: DeviceProfile.builtin[0]
+            return if (config.baseBtName.isNotBlank() && d.connection == ConnectionType.BLUETOOTH_SPP) d.copy(address = config.baseBtName) else d
+        }
     val activeNtrip: NtripProfile?
         get() = ntripProfiles.firstOrNull { it.name == activeStyle.ntripProfileName }
     val unit: LinearUnit get() = job?.coordinateSystem?.unit ?: LinearUnit.METER
@@ -636,6 +646,98 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return try { eng.keyIn(name, code, e, n, z, kind, note); null } catch (ex: DuplicatePointException) { ex.message }
     }
 
+    // ---------------- base receiver (second link) and receiver commands ----------------
+    var baseConnection by mutableStateOf(ConnectionState.DISCONNECTED)
+    var baseConnectionMessage by mutableStateOf<String?>(null)
+    var baseSnapshot by mutableStateOf<GnssSnapshot?>(null)
+    var baseRxBytes by mutableLongStateOf(0L)
+    var baseRxTail by mutableStateOf(ByteArray(0))
+    val baseLog = mutableStateListOf<String>()
+    val roverLog = mutableStateListOf<String>()
+    @Volatile private var baseSession: ReceiverSession? = null
+    /** Set after "Start base" in averaging mode: the base position is stored in the job once the receiver reports its fixed position. */
+    var basePendingId by mutableStateOf<String?>(null)
+
+    private fun addLog(log: MutableList<String>, line: String) { log.add(line); while (log.size > 80) log.removeAt(0) }
+
+    private val baseListener = object : ReceiverListener {
+        override fun onState(state: ConnectionState, message: String?) { main.post { baseConnection = state; baseConnectionMessage = message } }
+        override fun onSnapshot(snapshot: GnssSnapshot) { main.post { baseSnapshot = snapshot; checkBaseAveraged(snapshot) } }
+        override fun onRxStats(totalBytes: Long, tail: ByteArray) { main.post { baseRxBytes = totalBytes; baseRxTail = tail } }
+        override fun onRawLine(line: String) { if (line.startsWith("\$command", true) || line.startsWith("# ")) main.post { addLog(baseLog, line) } }
+    }
+
+    private fun checkBaseAveraged(s: GnssSnapshot) {
+        val id = basePendingId ?: return
+        val j = job
+        if (s.solution != SolutionType.MANUAL || !s.hasPosition) return
+        basePendingId = null
+        if (j == null) { message = "Base position fixed, but no job is open to store it. Open a job and use \"Use base position now\"."; return }
+        j.setBase(id, s.latDeg, s.lonDeg, s.ellipsoidalHeight); pointsRev++; persistJob()
+        message = "Base position stored: ${fmtNum(s.latDeg, 9)}, ${fmtNum(s.lonDeg, 9)}, ${fmtNum(s.ellipsoidalHeight, 3)}"
+    }
+
+    fun connectBase() {
+        if (baseSession != null) return
+        val dev = baseDevice
+        val transport: Transport = when (dev.connection) {
+            ConnectionType.BLUETOOTH_SPP -> BluetoothTransport(appContext, dev.address)
+            ConnectionType.TCP -> TcpTransport(dev.address, dev.port)
+            else -> { message = "The base must be a Bluetooth or TCP receiver"; return }
+        }
+        val driver = try { dev.createDriver({ RhinoRuntime() }, { store.readDriver(it) }) } catch (e: Exception) { message = e.message ?: "Could not start the base driver"; return }
+        val s = ReceiverSession(transport, driver, baseListener, autoReconnect = true)
+        baseSession = s
+        s.start()
+    }
+
+    fun disconnectBase() {
+        baseSession?.stop(); baseSession = null
+        baseConnection = ConnectionState.DISCONNECTED; baseConnectionMessage = null; baseSnapshot = null
+    }
+
+    /** Sends ASCII command lines to the base or the rover, one every 250 ms. Replies arrive in the receiver log. */
+    fun sendReceiverCommands(toBase: Boolean, commands: List<String>) {
+        val s = (if (toBase) baseSession else session)
+        val log = if (toBase) baseLog else roverLog
+        if (s == null) { message = "Connect the ${if (toBase) "base" else "rover"} first"; return }
+        Thread {
+            for (c in commands) {
+                val ok = s.write((c.trim() + "\r\n").toByteArray(Charsets.US_ASCII))
+                main.post { addLog(log, "> " + c.trim() + if (ok) "" else "   (not sent: link is down)") }
+                try { Thread.sleep(250) } catch (_: InterruptedException) { break }
+            }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /** Start the base on a known point. The marker height plus antenna height is the reference point height the base transmits. */
+    fun startBaseKnown(id: String, latDeg: Double, lonDeg: Double, markerHeight: Double, antennaHeight: Double, port: String): String? {
+        val arp = markerHeight + antennaHeight
+        val cmds = try { UnicoreCommands.startBaseKnown(latDeg, lonDeg, arp, port) } catch (e: IllegalArgumentException) { return e.message }
+        sendReceiverCommands(true, cmds)
+        basePendingId = null
+        val j = job
+        if (j != null) { j.setBase(id.ifBlank { "BASE" }, latDeg, lonDeg, arp); pointsRev++; persistJob() }
+        return if (j == null) "Base started, but no job is open, so its position was not stored for vectors." else null
+    }
+
+    fun startBaseAverage(id: String, seconds: Int, hAcc: Double, vAcc: Double, port: String): String? {
+        val cmds = try { UnicoreCommands.startBaseAverage(seconds, hAcc, vAcc, port) } catch (e: IllegalArgumentException) { return e.message }
+        sendReceiverCommands(true, cmds)
+        basePendingId = id.ifBlank { "BASE" }
+        return null
+    }
+
+    fun stopBase() { sendReceiverCommands(true, UnicoreCommands.stopBase()); basePendingId = null }
+
+    /** Stores the base receiver's current position (ellipsoidal) as the job's base position. */
+    fun useBasePositionNow(id: String): String? {
+        val s = baseSnapshot?.takeIf { it.hasPosition } ?: return "The base has no position yet"
+        val j = job ?: return "Open a job first"
+        j.setBase(id.ifBlank { "BASE" }, s.latDeg, s.lonDeg, s.ellipsoidalHeight); pointsRev++; persistJob()
+        return null
+    }
+
     // ---------------- receiver ----------------
     private val rxListener = object : ReceiverListener {
         override fun onState(state: ConnectionState, message: String?) { main.post { connection = state; connectionMessage = message } }
@@ -643,6 +745,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         override fun onRxStats(totalBytes: Long, tail: ByteArray) { main.post { rxBytes = totalBytes; rxTail = tail } }
         override fun onRawLine(line: String) {
             if (line.startsWith("# unicore")) main.post { driverNote = line.removePrefix("# ") }
+            if (line.startsWith("\$command", true)) main.post { addLog(roverLog, line) }
             if (consoleOn) main.post { console.add(line); while (console.size > 150) console.removeAt(0) }
         }
     }

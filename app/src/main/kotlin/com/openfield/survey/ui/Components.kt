@@ -522,14 +522,14 @@ fun MainMenuDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val flyItems: List<Pair<String, String>> = when (fly) {
         "favorites" -> favs
         "job" -> items(Feature.JOBS, Feature.REVIEW_JOB, Feature.IMPORT_EXPORT)
-        "measure" -> items(Feature.MEASURE_TOPO, Feature.MEASURE_CODES, Feature.CONTINUOUS_TOPO, Feature.OBSERVED_CONTROL, Feature.CALIBRATION)
+        "measure" -> listOf("base_setup" to "Start base receiver") + items(Feature.MEASURE_TOPO, Feature.MEASURE_CODES, Feature.CONTINUOUS_TOPO, Feature.OBSERVED_CONTROL, Feature.CALIBRATION)
         "stakeout" -> items(Feature.STAKE_POINTS, Feature.STAKE_LINES)
         "cogo" -> listOf(
             "cogo:1" to "Compute point", "cogo:2" to "Compute intersection", "cogo:0" to "Compute inverse", "cogo:4" to "Compute average", "cogo:5" to "Area calculations",
             "cogo:6" to "Centre of circle", "cogo:8" to "Arc solutions", "cogo:9" to "Triangle solutions", "cogo:7" to "Subdivide a line or arc",
             "cogo:10" to "Traverse and adjust", "cogo:11" to "Transform", "cogo:12" to "Calculator"
         )
-        "instrument" -> items(Feature.GNSS_STATUS, Feature.EQUIPMENT, Feature.REALTIME)
+        "instrument" -> items(Feature.GNSS_STATUS, Feature.EQUIPMENT, Feature.REALTIME) + ("base_setup" to "Start base receiver") + ("rx_console" to "Receiver console")
         "settings" -> items(Feature.SURVEY_STYLES, Feature.COORDINATE_SYSTEMS, Feature.FEATURE_CODES, Feature.APPEARANCE) + ("units" to "Units")
         else -> emptyList()
     }

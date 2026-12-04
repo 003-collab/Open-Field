@@ -1031,6 +1031,22 @@ fun main() {
         ok(Job("k", CoordinateSystem("none")).baseStation() == null)
     }
 
+    check("unicore base commands follow the UM4B0 manual") {
+        val k = UnicoreCommands.startBaseKnown(40.07898324818, 116.23660197714, 60.4265, "COM2")
+        eq(k[0], "mode base 40.07898324818 116.23660197714 60.4265")
+        eq(k.drop(1), listOf("rtcm1033 com2 10", "rtcm1006 com2 10", "rtcm1074 com2 1", "rtcm1084 com2 1", "rtcm1094 com2 1", "rtcm1124 com2 1", "saveconfig"))
+        eq(UnicoreCommands.startBaseAverage(60, 1.5, 2.0, "com2")[0], "mode base time 60 1.5 2.0")
+        eq(UnicoreCommands.stopBase(), listOf("mode rover", "saveconfig"))
+        eq(UnicoreCommands.startBaseKnown(38.0, -84.9, 220.0, "com3", save = false).last(), "rtcm1124 com3 1")
+        ok(runCatching { UnicoreCommands.rtcmOutputs("com9; unlog") }.isFailure)
+        eq(UnicoreCommands.replyOk("\$command,mode base time 60 1.5 2.0,response: OK*28"), true)
+        eq(UnicoreCommands.replyOk("\$command,bad,response: PARSING FAILED*3F"), false)
+        eq(UnicoreCommands.replyOk("\$GNGGA,1,2*00"), null)
+        val c = com.openfield.core.config.UserConfig(baseBtName = "Z310", roverBtName = "Z311")
+        val c2 = com.openfield.core.config.UserConfig.fromJson(c.toJson())
+        eq(c2.baseBtName, "Z310"); eq(c2.roverBtName, "Z311"); eq(c2.baseDeviceId, "gintec-g20-unicore")
+    }
+
     println()
     println("$passed passed, ${failures.size} failed")
     if (failures.isNotEmpty()) { failures.forEach { println("  - $it") }; System.exit(1) }
