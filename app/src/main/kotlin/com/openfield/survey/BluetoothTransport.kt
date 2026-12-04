@@ -21,16 +21,6 @@ import java.util.UUID
 class BluetoothTransport(private val context: Context, private val deviceHint: String) : Transport {
     private var socket: BluetoothSocket? = null
 
-    companion object {
-        /** Names of the paired Bluetooth devices (empty if Bluetooth is off or the permission is missing). */
-        @SuppressLint("MissingPermission")
-        fun pairedNames(context: Context): List<String> {
-            if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
-            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return emptyList()
-            return try { adapter.bondedDevices.mapNotNull { it.name }.sorted() } catch (e: SecurityException) { emptyList() }
-        }
-    }
-
     override val description: String get() = "Bluetooth ${deviceHint.ifBlank { "(no device set)" }}"
 
     override fun open() {
@@ -75,6 +65,14 @@ class BluetoothTransport(private val context: Context, private val deviceHint: S
     }
 
     companion object {
+        /** Names of the paired Bluetooth devices (empty if Bluetooth is off or the permission is missing). */
+        @SuppressLint("MissingPermission")
+        fun pairedNames(context: Context): List<String> {
+            if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return emptyList()
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return emptyList()
+            return try { adapter.bondedDevices.mapNotNull { it.name }.sorted() } catch (e: SecurityException) { emptyList() }
+        }
+
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 }
