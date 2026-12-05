@@ -46,6 +46,8 @@ interface ReceiverListener {
     fun onRawLine(line: String) {}
     /** Bytes received from the receiver so far and the most recent bytes, about twice a second, for diagnosing what a port really sends. */
     fun onRxStats(totalBytes: Long, tail: ByteArray) {}
+    /** Every chunk of bytes read from the receiver, before decoding. The array is reused, so copy what you keep. */
+    fun onRxData(buf: ByteArray, len: Int) {}
 }
 
 // ---------------- Driver API: this is the extension point for custom equipment ----------------
@@ -218,6 +220,7 @@ class ReceiverSession(
                         val keep = minOf(n, tailBuf.size)
                         System.arraycopy(tailBuf, keep, tailBuf, 0, tailBuf.size - keep)
                         System.arraycopy(buf, n - keep, tailBuf, tailBuf.size - keep, keep)
+                        listener.onRxData(buf, n)
                         driver.onData(buf, n, sink)
                         val now = clock()
                         if (now - lastStatsAt >= 500) { lastStatsAt = now; listener.onRxStats(total, tailBuf.copyOfRange(tailBuf.size - minOf(total, tailBuf.size.toLong()).toInt(), tailBuf.size)) }

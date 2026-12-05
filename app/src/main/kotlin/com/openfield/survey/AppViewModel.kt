@@ -658,13 +658,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Set after "Start base" in averaging mode: the base position is stored in the job once the receiver reports its fixed position. */
     var basePendingId by mutableStateOf<String?>(null)
 
+    /** After a command is sent, text lines that come back (command replies and ASCII logs such as #VERSIONA) are copied into the console log. */
+    private class ReplyCapture { @Volatile var until = 0L; val sb = StringBuilder() }
+    private val roverCapture = ReplyCapture()
+    private val baseCapture = ReplyCapture()
+    private fun captureReplies(c: ReplyCapture, log: MutableList<String>, buf: ByteArray, len: Int) {
+        if (System.currentTimeMillis() > c.until) { c.sb.setLength(0); return }
+        val lines = ArrayList<String>()
+        for (i in 0 until len) {
+            val b = buf[i].toInt() and 0xFF
+            if (b == 10 || b == 13) {
+                if (c.sb.isNotEmpty()) { lines.add(c.sb.toString()); c.sb.setLength(0) }
+            } else if (b in 32..126) { if (c.sb.length < 600) c.sb.append(b.toChar()) }
+            else if (c.sb.isNotEmpty()) c.sb.append('\u0000')
+        }
+        for (l in lines) {
+            val t = l.trim()
+            if (t.contains('\u0000') || t.length < 4) continue
+            if (t.startsWith("\$command", true) || t.startsWith("#") || t.startsWith("<") || t.contains("response", true)) main.post { addLog(log, "< " + t.take(300)) }
+        }
+    }
+
     private fun addLog(log: MutableList<String>, line: String) { log.add(line); while (log.size > 80) log.removeAt(0) }
 
     private val baseListener = object : ReceiverListener {
         override fun onState(state: ConnectionState, message: String?) { main.post { baseConnection = state; baseConnectionMessage = message } }
         override fun onSnapshot(snapshot: GnssSnapshot) { main.post { baseSnapshot = snapshot; checkBaseAveraged(snapshot) } }
         override fun onRxStats(totalBytes: Long, tail: ByteArray) { main.post { baseRxBytes = totalBytes; baseRxTail = tail } }
-        override fun onRawLine(line: String) { if (line.startsWith("\$command", true) || line.startsWith("# ")) main.post { addLog(baseLog, line) } }
+        override fun onRxData(buf: ByteArray, len: Int) { captureReplies(baseCapture, baseLog, buf, len) }
+        override fun onRawLine(line: String) { if (line.startsWith("# ")) main.post { addLog(baseLog, line) } }
     }
 
     private fun checkBaseAveraged(s: GnssSnapshot) {
@@ -700,6 +722,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendReceiverCommands(toBase: Boolean, commands: List<String>) {
         val s = (if (toBase) baseSession else session)
         val log = if (toBase) baseLog else roverLog
+        (if (toBase) baseCapture else roverCapture).until = System.currentTimeMillis() + 5000L + commands.size * 300L
         if (s == null) { message = "Connect the ${if (toBase) "base" else "rover"} first"; return }
         Thread {
             for (c in commands) {
@@ -743,9 +766,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         override fun onState(state: ConnectionState, message: String?) { main.post { connection = state; connectionMessage = message } }
         override fun onSnapshot(snapshot: GnssSnapshot) { lastSnap = snapshot; main.post { handleSnapshot(snapshot) } }
         override fun onRxStats(totalBytes: Long, tail: ByteArray) { main.post { rxBytes = totalBytes; rxTail = tail } }
+        override fun onRxData(buf: ByteArray, len: Int) { captureReplies(roverCapture, roverLog, buf, len) }
         override fun onRawLine(line: String) {
             if (line.startsWith("# unicore")) main.post { driverNote = line.removePrefix("# ") }
-            if (line.startsWith("\$command", true)) main.post { addLog(roverLog, line) }
             if (consoleOn) main.post { console.add(line); while (console.size > 150) console.removeAt(0) }
         }
     }
